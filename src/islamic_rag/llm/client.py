@@ -9,6 +9,10 @@ from pydantic import SecretStr
 from .sanitize import redact_secrets
 
 _MAX_RETRY_WAIT_S = 30.0
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
 
 
 @dataclass
@@ -41,7 +45,7 @@ class OpenAICompatClient:
         base_url: str,
         model: str,
         *,
-        timeout: float = 90.0,
+        timeout: float = 60.0,
         max_retry_wait_s: float = _MAX_RETRY_WAIT_S,
     ) -> None:
         if not api_key:
@@ -92,7 +96,7 @@ class OpenAICompatClient:
         body = self._body(messages, temperature, max_tokens, response_format, stream=False)
         key = self._key.get_secret_value()
         waited = 0.0
-        for attempt in range(5):
+        for attempt in range(3):
             try:
                 resp = httpx.post(
                     f"{self.base_url}/chat/completions",
@@ -175,14 +179,24 @@ class OpenAICompatClient:
 
     def list_models(self) -> list[dict]:
         """Fetch the provider's active model catalogue (GET /models). The BYOK key
-        travels only in the Authorization header; every error is redacted."""
+        travels only in the Authorization header; every error is redacted.
+        Browser-like headers avoid the bare-client 403 some gateways return, and
+        trust_env=True lets the call traverse a system proxy (unlike chat calls,
+        which stay on a direct loopback-safe path)."""
         key = self._key.get_secret_value()
+        headers = {
+            **self._headers(),
+            "Accept": "application/json",
+            "User-Agent": _BROWSER_UA,
+            "HTTP-Referer": "http://localhost",
+            "X-Title": "Quran Zero-Hallucination RAG",
+        }
         try:
             resp = httpx.get(
                 f"{self.base_url}/models",
-                headers=self._headers(),
-                timeout=self.timeout,
-                trust_env=False,
+                headers=headers,
+                timeout=min(self.timeout, 20.0),
+                trust_env=True,
             )
         except httpx.HTTPError as exc:
             raise RuntimeError(

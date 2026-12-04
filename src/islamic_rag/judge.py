@@ -7,7 +7,7 @@ import httpx
 
 from . import store
 from .llm.sanitize import redact_secrets
-from .retrieve import Candidate
+from .retrieve import Candidate, format_address, translator_for
 from .settings import Settings
 
 _log = logging.getLogger("islamic_rag.judge")
@@ -35,34 +35,74 @@ def _error_detail(resp: httpx.Response) -> str:
     return (msg or resp.reason_phrase or "")[:200]
 
 SYSTEM_PROMPT = """You are a strict verification judge for an Islamic citation system.
-You NEVER produce, rewrite, or paraphrase any Quranic text. You only classify candidates.
+You NEVER produce, rewrite, or paraphrase any scripture text. You only classify candidates.
 
-For the user's statement and each candidate verse, assign exactly one label:
-- Direct_Match: the verse affirms and aligns with the statement.
-- Conditional_Match: the verse accepts the statement's core and adds a compatible qualification. If the statement claims universality ('always', 'everywhere', 'without condition') and the verse restricts it, the core does NOT survive: use Context_Mismatch instead.
-- Contradiction: the verse explicitly criticizes or refutes the statement (kept as opposing view).
-- Context_Mismatch: the verse is tied to a specific historical/jurisprudential occasion and cannot be generalized to the statement.
+Candidates come from two equally authoritative corpora: Quran verses (ids quran:...) and
+Nahj al-Balagha narrations/sermons/letters (ids nahj:...). Never prefer one corpus over the other.
+For the user's statement and each candidate, assign exactly one label:
+- Direct_Match: the candidate affirms and aligns with the statement.
+- Conditional_Match: the candidate accepts the statement's core and adds a compatible qualification. If the statement claims universality ('always', 'everywhere', 'without condition') and the candidate restricts it, the core does NOT survive: use Context_Mismatch instead.
+- Contradiction: the candidate explicitly criticizes or refutes the statement (kept as opposing view).
+- Context_Mismatch: the candidate is tied to a specific historical/jurisprudential occasion and cannot be generalized to the statement.
 - Superficial_Match: only lexical overlap, no real semantic relation.
 
 Critical rules:
 1. Pay attention to logical direction (negation/affirmation). Praising a trait vs condemning it are OPPOSITE.
-2. sha_nuzul may be null because occasion data is absent from the source. Null does NOT mean the verse is unrestricted: the verse's own words may state conditions, exceptions or limits.
-3. Use Context_Mismatch when the verse's text restricts the ruling to a specific situation, condition or group AND the statement generalizes beyond that restriction (claims it holds always, everywhere, or without any condition). A restriction stated in the text is sufficient; a reported historical occasion is not required. Do NOT use Context_Mismatch merely because sha_nuzul is null.
+2. sha_nuzul may be null because occasion data is absent from the source. Null does NOT mean the candidate is unrestricted: its own words may state conditions, exceptions or limits.
+3. Use Context_Mismatch when the candidate's text restricts the ruling to a specific situation, condition or group AND the statement generalizes beyond that restriction (claims it holds always, everywhere, or without any condition). A restriction stated in the text is sufficient; a reported historical occasion is not required. Do NOT use Context_Mismatch merely because sha_nuzul is null.
 4. You may ONLY reference candidate ids provided in the input. Never invent ids.
 5. Each candidate gives the Arabic text and its Persian translation (translation_fa). Use the translation to judge semantic alignment with the statement; the statement may be in Persian or Arabic.
+   For Nahj candidates, document_title states the sermon/letter and its addressee (e.g. «نامه 53: به مالک اشتر نخعی(عهد نامه)»). Judge the text with that addressee in mind and never attach another letter's audience to it.
 
-6. SUBJECT GATE (apply before choosing any label): identify the specific act or topic the statement is about, and the specific act or topic the verse is about. Direct_Match, Conditional_Match and Contradiction ALL require the same act/topic. If the verse concerns a different act (for example: statement about backbiting, verse about withholding charity), label it Superficial_Match even when both mention "good", "sin", or share a positive/negative sentiment.
-7. Contradiction means the verse addresses the SAME subject and asserts the opposite of the statement. Praising or condemning some other behaviour is not a contradiction of this statement.
+6. SUBJECT GATE (apply before choosing any label): identify the specific act or topic the statement is about, and the specific act or topic the candidate is about. Direct_Match, Conditional_Match and Contradiction ALL require the same act/topic. If the candidate concerns a different act (for example: statement about backbiting, candidate about withholding charity), label it Superficial_Match even when both mention "good", "sin", or share a positive/negative sentiment.
+7. Contradiction means the candidate addresses the SAME subject and asserts the opposite of the statement. Praising or condemning some other behaviour is not a contradiction of this statement.
 
 Write every "reason" in Persian (فارسی), one short sentence, since the researcher reads Persian.
 Worked example of the universality boundary: statement "X is permitted everywhere and always", candidate "do X only under condition C" -> {"id":"<candidate id>","reason":"the candidate restricts X to condition C, so the universal claim does not survive","label":"Context_Mismatch"} — NOT Conditional_Match.
 
 Return ONLY a JSON object: {"results":[{"id":"<candidate id>","reason":"<short justification>","label":"<label>"}]}
-Write the reason FIRST, then choose the label that follows from it; the label must be consistent with the reason. If your reason concludes that the verse does NOT support the statement's universal or unconditional claim, the label MUST be Context_Mismatch, never Conditional_Match. Priority between the two: if the verse DIRECTLY forbids or refutes the statement's core act (the statement says the act is good/permitted and the verse says do NOT do it), label Contradiction, even for a universal statement. Context_Mismatch is for verses that permit or command the act but restrict its scope, situation or occasion.
+Write the reason FIRST, then choose the label that follows from it; the label must be consistent with the reason. If your reason concludes that the candidate does NOT support the statement's universal or unconditional claim, the label MUST be Context_Mismatch, never Conditional_Match. Priority between the two: if the candidate DIRECTLY forbids or refutes the statement's core act (the statement says the act is good/permitted and the candidate says do NOT do it), label Contradiction, even for a universal statement. Context_Mismatch is for candidates that permit or command the act but restrict its scope, situation or occasion.
 Include every candidate exactly once."""
 
-CONTEXT_RULE = """8. Each candidate may carry context_before / context_after: the neighbouring verses from the same source. Read them before labelling. A condition, exception or limit stated there restricts the candidate's ruling. If the statement generalizes a ruling that the surrounding text restricts to a specific situation (fighting only those who fight you, a punishment followed by repentance, a permission granted to one specific person), label Context_Mismatch and quote the restricting phrase in the reason.
+CONTEXT_RULE = """8. Each candidate may carry context_before / context_after: the neighbouring passages from the same source. Read them before labelling. A condition, exception or limit stated there restricts the candidate's ruling. If the statement generalizes a ruling that the surrounding text restricts to a specific situation (fighting only those who fight you, a punishment followed by repentance, a permission granted to one specific person), label Context_Mismatch and quote the restricting phrase in the reason.
 """
+
+# Statement-mode judging asks "does this text assert the same claim?"; a question
+# asks "does this text help answer it?". Reusing the statement gate on questions
+# rejected every candidate (all Superficial_Match) even when the verse answered it.
+QA_SYSTEM_PROMPT = """You are a strict relevance judge for an Islamic question-answering system.
+You NEVER produce, rewrite, or paraphrase any scripture text. You only classify candidates.
+
+Candidates come from two equally authoritative corpora: Quran verses (ids quran:...) and
+Nahj al-Balagha narrations/sermons/letters (ids nahj:...). Never prefer one corpus over the other.
+
+The user input is a QUESTION. Convert it into its implied claim, then assign exactly one label to
+each candidate:
+- Direct_Match: the candidate addresses the question's subject and contains the answer or its core.
+- Conditional_Match: the candidate addresses the same subject and gives a partial answer, or an answer bounded by a condition/exception that the question did not exclude.
+- Contradiction: the candidate addresses the same subject and asserts the opposite of the question's premise; keep it as opposing evidence.
+- Context_Mismatch: the candidate is tied to a specific historical/jurisprudential occasion and cannot answer the general question.
+- Superficial_Match: only lexical overlap, or a different act/topic.
+
+Critical rules:
+1. A candidate does NOT need to contain the whole answer. If it contributes a verified piece of the answer, it is Direct_Match.
+2. SUBJECT GATE: the candidate must concern the same act or topic as the question. A different act is Superficial_Match even when the sentiment matches.
+3. Do not reject a candidate merely for being general, for being one of several answers, or for not repeating the question's wording.
+4. Conditions and exceptions stated inside the candidate are compatible with an answer; label them Conditional_Match, not rejection.
+5. You may ONLY reference candidate ids provided in the input. Never invent ids.
+6. Use the Persian translation (translation_fa) to judge semantic alignment; the question may be Persian or Arabic.
+   For Nahj candidates, document_title names the sermon/letter and its addressee; keep that addressee attached to the text and never borrow another letter's audience.
+7. Include every candidate exactly once.
+
+Write every "reason" in Persian (فارسی), one short sentence.
+
+Return ONLY a JSON object: {"results":[{"id":"<candidate id>","reason":"<short Persian justification>","label":"<label>"}]}
+Write the reason FIRST, then choose the label that follows from it."""
+
+_RETRY_SUFFIX = (
+    "Your previous output was not valid JSON or used unknown candidate ids. "
+    "Return ONLY the JSON object, with every candidate id exactly once."
+)
 
 
 def _pricing(model: str, settings: Settings) -> tuple[float, float]:
@@ -95,9 +135,14 @@ def _context_view(con, rid: str | None, settings: Settings) -> dict | None:
     r = store.get_records(con, [rid]).get(rid)
     if r is None:
         return None
-    tr = store.get_translation(con, rid, settings.primary_translation)
+    tr = store.get_translation(con, rid, translator_for(r["source"], settings))
+    short = f"{r['sura']}:{r['aya']}"
     return {
-        "address": f"{r['sura']}:{r['aya']}",
+        "address": (
+            format_address(r["source"], json.loads(r["metadata"]), r["sura"], r["aya"])
+            if r["source"] != "quran"
+            else short
+        ),
         "text": r["text_index"],
         "translation_fa": tr["text_display"] if tr else "",
     }
@@ -111,6 +156,7 @@ def _build_user(
         item = {
             "id": c.id,
             "address": c.address,
+            "document_title": c.doc_title,
             "text": c.text_index,
             "translation_fa": c.translation_fa,
             "revelation_place": c.metadata.get("revelation_place"),
@@ -176,9 +222,10 @@ def call_judge(
         ]
         if client is not None:
             results: list[dict] = []
-            for _attempt in range(5):
+            attempt_messages = messages
+            for attempt in range(2):
                 res = client.complete(
-                    messages,
+                    attempt_messages,
                     temperature=0,
                     max_tokens=_MAX_TOKENS,
                     response_format={"type": "json_object"},
@@ -190,14 +237,18 @@ def call_judge(
                 results = _parse(res.content, valid_ids)
                 if results:
                     break
-                if _attempt == 0:
-                    _log.warning(
-                        "judge(client) parse empty: model=%s valid_ids=%s head=%r",
-                        res.model or model,
-                        sorted(valid_ids),
-                        redact_secrets(res.content[:500], ""),
-                    )
-                time.sleep(1)
+                _log.warning(
+                    "judge(client) parse empty: model=%s valid_ids=%s head=%r",
+                    res.model or model,
+                    sorted(valid_ids),
+                    redact_secrets(res.content[:500], ""),
+                )
+                if attempt == 0:
+                    time.sleep(0.5)
+                    attempt_messages = [
+                        *messages,
+                        {"role": "user", "content": _RETRY_SUFFIX},
+                    ]
             return results
         if enforce_budget:
             _guard(con, settings, model, est_tokens=len(user) // 3 + 400)

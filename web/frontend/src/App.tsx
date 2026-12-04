@@ -13,9 +13,10 @@ import {
   Check,
   ShieldCheck,
   X,
+  Clock,
 } from "lucide-react";
 import { useStore } from "./store/useStore";
-import { segmentsToText } from "./lib/refs";
+import { dedupeRefSegments, segmentsToText } from "./lib/refs";
 import { copyText, formatLatency, relativeTime, toPersianDigits } from "./lib/format";
 import { readBoolPref, writePref } from "./lib/persist";
 import { InlineVerseCard } from "./components/InlineVerseCard";
@@ -41,20 +42,28 @@ const EXAMPLES = [
     label: "صبر در سختی‌ها",
     q: "قرآن کریم درباره صبر و شکیبایی در برابر سختی‌ها چه می‌گوید؟",
   },
+  {
+    label: "صبر در قرآن و نهج‌البلاغه",
+    q: "صبر و شکیبایی را قرآن و نهج‌البلاغه چگونه توصیف کرده‌اند؟",
+  },
+  {
+    label: "مدارا با مردم در نهج‌البلاغه",
+    q: "امام علی(ع) در نهج‌البلاغه درباره رفتار و مدارا با مردم چه گفته است؟",
+  },
 ];
 
 /** Plain-text version of an answer for the clipboard: prose plus the full
  * byte-exact verses that were cited, so a copied answer stays self-contained. */
 function answerToClipboard(msg: ChatMessage, dict: Record<string, VerifiedVerse>): string {
   const parts: string[] = [];
-  for (const seg of msg.segments) {
+  for (const seg of dedupeRefSegments(msg.segments)) {
     if (seg.type === "text") {
       const text = seg.text.trim();
       if (text) parts.push(text);
     } else {
       const verse = dict[seg.docId];
       if (verse) {
-        parts.push(`${verse.text_display}\n${verse.translations.makarem ?? ""}\n(${verse.address})`);
+        parts.push(`${verse.text_display}\n${verse.translation}\n(${verse.address})`);
       }
     }
   }
@@ -78,7 +87,7 @@ function CopyAnswerButton({
       return;
     }
     setCopied(true);
-    push("پاسخ همراه با آیات کپی شد.", "success");
+    push("پاسخ همراه با شواهد کپی شد.", "success");
     window.setTimeout(() => setCopied(false), 1600);
   };
 
@@ -88,7 +97,7 @@ function CopyAnswerButton({
         type="button"
         onClick={onCopy}
         className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-ink transition-colors"
-        aria-label="کپی پاسخ همراه با آیات"
+        aria-label="کپی پاسخ همراه با شواهد"
       >
         {copied ? (
           <Check className="w-3.5 h-3.5 text-pine" />
@@ -111,6 +120,8 @@ export function App() {
   const error = useStore((s) => s.error);
   const plainArabic = useStore((s) => s.plainArabic);
   const togglePlainArabic = useStore((s) => s.togglePlainArabic);
+  const deepResearch = useStore((s) => s.deepResearch);
+  const setDeepResearch = useStore((s) => s.setDeepResearch);
   const drawer = useStore((s) => s.drawer);
   const openDrawer = useStore((s) => s.openDrawer);
   const closeDrawer = useStore((s) => s.closeDrawer);
@@ -217,7 +228,7 @@ export function App() {
   const isHero = activeSessionId === null && messages.length === 0;
   const streamingMsg = messages.find((m) => m.streaming);
   const lastStep = streamingMsg?.trace[streamingMsg.trace.length - 1];
-  const activeHopText = lastStep?.title || "در حال تجزیه پرسش و جست‌وجو در قرآن...";
+  const activeHopText = lastStep?.title || "در حال تجزیه پرسش و جست‌وجو در قرآن و نهج‌البلاغه...";
   const selectedModelName =
     models.find((m) => m.id === byok.model)?.name || byok.model || "مدل پیش‌فرض";
 
@@ -267,16 +278,33 @@ export function App() {
           className="w-full resize-none border-0 outline-none bg-transparent text-[14.5px] leading-7 px-2 text-ink placeholder:text-muted/70"
         />
 
-        <div className="flex items-center justify-between pt-2 mt-1 border-t border-hairline/60 px-1">
-          <ModelSelector
-            models={models}
-            selectedModelId={byok.model}
-            onSelect={setModel}
-            isLoadingModels={isLoadingModels}
-            onRefresh={() => fetchModels(byok.provider, byok.key)}
-            hasApiKey={Boolean(byok.key)}
-            onOpenSettings={() => setByokOpen(true)}
-          />
+        <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t border-hairline/60 px-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <ModelSelector
+              models={models}
+              selectedModelId={byok.model}
+              onSelect={setModel}
+              isLoadingModels={isLoadingModels}
+              onRefresh={() => fetchModels(byok.provider, byok.key)}
+              hasApiKey={Boolean(byok.key)}
+              onOpenSettings={() => setByokOpen(true)}
+            />
+            <button
+              type="button"
+              onClick={() => setDeepResearch(!deepResearch)}
+              aria-pressed={deepResearch}
+              aria-label="پژوهش عمیق"
+              title="پژوهش عمیق: چند گام جست‌وجو و بازرتبه‌بندی محلی (کندتر، دقیق‌تر)"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                deepResearch
+                  ? "border-ochre/50 bg-ochreSoft/70 text-ochre"
+                  : "border-hairline text-muted hover:text-ink"
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">پژوهش عمیق</span>
+            </button>
+          </div>
 
           <button
             type="button"
@@ -447,14 +475,15 @@ export function App() {
                 style={{ animationDelay: "40ms" }}
               >
                 <h1 className="text-2xl font-semibold tracking-tight text-ink">
-                  پژوهش مستند در قرآن کریم
+                  پژوهش مستند در قرآن و نهج‌البلاغه
                 </h1>
                 <p className="text-xs text-muted">
-                  تمام آیات مستقیماً از پایگاه داده واکشی می‌شوند و به quran.com ارجاع دارند.
+                  تمام آیات و روایت‌ها مستقیماً از پایگاه داده واکشی می‌شوند و به quran.com و
+                  nahj.makarem.ir ارجاع دارند.
                 </p>
                 <p className="inline-flex items-center gap-1.5 text-[11px] text-muted/90 pt-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-pine" />
-                  کلید API فقط در همین مرورگر می‌ماند؛ متن آیات بایت‌به‌بایت از پایگاه داده می‌آید.
+                  کلید API فقط در همین مرورگر می‌ماند؛ متن شواهد بایت‌به‌بایت از پایگاه داده می‌آید.
                 </p>
               </div>
 
@@ -499,7 +528,10 @@ export function App() {
                 </div>
               ) : (
               <div className="max-w-[700px] mx-auto space-y-8 pt-2">
-                {messages.map((msg, msgIdx) => (
+                {messages.map((msg, msgIdx) => {
+                  const segments =
+                    msg.role === "assistant" ? dedupeRefSegments(msg.segments) : msg.segments;
+                  return (
                   <div
                     key={msg.id}
                     className="animate-rise"
@@ -527,7 +559,7 @@ export function App() {
 
                         {msg.isNotFound ? (
                           <p className="text-sm text-ochre bg-ochreSoft/60 border border-ochre/20 rounded-xl px-4 py-3 leading-6 animate-pop">
-                            {segmentsToText(msg.segments)}
+                            {segmentsToText(segments)}
                           </p>
                         ) : (
                           <div
@@ -535,7 +567,7 @@ export function App() {
                             aria-live={msg.streaming ? "polite" : undefined}
                             aria-busy={msg.streaming || undefined}
                           >
-                            {msg.streaming && msg.segments.length === 0 && (
+                            {msg.streaming && segments.length === 0 && (
                               <div
                                 className="flex items-center gap-1.5 py-1 text-muted animate-fade"
                                 aria-label="در حال نوشتن پاسخ"
@@ -545,11 +577,11 @@ export function App() {
                                 <span className="typing-dot" />
                               </div>
                             )}
-                            {msg.segments.map((seg, idx) =>
+                            {segments.map((seg, idx) =>
                               seg.type === "text" ? (
                                 <p key={idx} className="whitespace-pre-line my-2.5 animate-fade">
                                   {seg.text}
-                                  {msg.streaming && idx === msg.segments.length - 1 && (
+                                  {msg.streaming && idx === segments.length - 1 && (
                                     <span className="stream-caret" aria-hidden="true" />
                                   )}
                                 </p>
@@ -570,7 +602,8 @@ export function App() {
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
                 <div ref={chatEndRef} />
               </div>
               )}

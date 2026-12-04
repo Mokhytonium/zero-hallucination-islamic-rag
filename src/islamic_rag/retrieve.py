@@ -45,16 +45,42 @@ class Candidate:
     rrf_score: float = 0.0
     rerank_score: float | None = None
     signals: dict = field(default_factory=dict)
+    doc_title: str = ""
 
 
-def _matrix(con, model: str, kind: str):
-    key = (model, kind)
+def _matrix(con, model: str, kind: str, source: str | None = None):
+    key = (model, kind, source)
     if key not in _MATRIX_CACHE:
-        rows = store.load_vectors(con, model, kind)
+        rows = store.load_vectors(con, model, kind, source)
         ids = [r[0] for r in rows]
         mat = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(ids), -1)
         _MATRIX_CACHE[key] = (ids, mat)
     return _MATRIX_CACHE[key]
+
+
+def format_address(source: str, meta: dict, sura: int, aya_start: int, aya_end: int | None = None) -> str:
+    if source == "nahj":
+        rng = str(aya_start) + (f"-{aya_end}" if aya_end and aya_end != aya_start else "")
+        return f"نهج‌البلاغه، {meta.get('kind_fa', '')} {meta.get('number', '')}، قطعه‌ی {rng}"
+    ref = str(aya_start) + (f"-{aya_end}" if aya_end and aya_end != aya_start else "")
+    return f"{meta.get('surah_name', '')} ({sura}:{ref})"
+
+
+def format_doc_title(source: str, meta: dict) -> str:
+    """Full Nahj title including its addressee («نامه 53: به مالک اشتر نخعی»).
+    The judge and reasoner need it so a letter is never attributed to the wrong
+    person; the plain address only carries number and paragraph."""
+    if source != "nahj":
+        return ""
+    head = f"{meta.get('kind_fa') or ''} {meta.get('number') or ''}".strip()
+    title = (meta.get("title_fa") or meta.get("heading_fa") or "").strip()
+    if title and title not in head:
+        return f"{head}: {title}" if head else title
+    return head
+
+
+def translator_for(source: str, settings: Settings) -> str:
+    return settings.nahj_translation if source == "nahj" else settings.primary_translation
 
 
 def _fts_query(text: str) -> str | None:
@@ -102,12 +128,10 @@ def _merge_and_build(
     for run in groups:
         first = run[0]
         meta = json.loads(first["metadata"])
-        trs = [
-            store.get_translation(con, r["id"], settings.primary_translation) for r in run
-        ]
+        src = first["source"]
+        trs = [store.get_translation(con, r["id"], translator_for(src, settings)) for r in run]
         tr_text = " ".join(t["text_display"] for t in trs if t)
         end = run[-1]["aya"]
-        ref = f"{first['sura']}:{first['aya']}" + (f"-{end}" if end != first["aya"] else "")
         top_rid = max(run, key=lambda r: scores.get(r["id"], 0.0))["id"]
         rrf = scores.get(top_rid, 0.0)
         parts = contrib.get(top_rid, {})
@@ -129,11 +153,12 @@ def _merge_and_build(
                 text_display=" ".join(r["text_display"] for r in run),
                 text_index=" ".join(r["text_index"] for r in run),
                 translation_fa=tr_text,
-                address=f"{meta.get('surah_name', '')} ({ref})",
+                address=format_address(src, meta, first["sura"], first["aya"], end),
                 metadata=meta,
-                source=first["source"] if "source" in first.keys() else "quran",  # noqa: SIM118 — Row needs .keys()
+                source=src,
                 rrf_score=rrf,
                 signals=signals,
+                doc_title=format_doc_title(src, meta),
             )
         )
     candidates.sort(key=lambda c: -c.score)
@@ -153,24 +178,31 @@ def hybrid_candidates(
     qn = normalize(text)
     weights = _query_weights(text)
     lists: dict[str, list[str]] = {}
+    one_source = sources[0] if sources and len(sources) == 1 else None
+    if one_source == "nahj":
+        translator_ids = [settings.nahj_translation]
+    elif one_source == "quran":
+        translator_ids = [settings.primary_translation]
+    else:
+        translator_ids = [settings.primary_translation, settings.nahj_translation]
 
     if not lexical_only:
-        from .embeddings import encode
+        from .embeddings import encode_query
 
-        qvec = encode([qn], settings)[0]
+        qvec = encode_query(qn, settings)
         for kind in ("ar", "fa"):
-            ids, mat = _matrix(con, settings.embed_model, kind)
+            ids, mat = _matrix(con, settings.embed_model, kind, one_source)
             sims = mat @ qvec
             order = np.argsort(-sims)[:pool]
             lists["dense_" + kind] = [ids[i] for i in order]
 
     fq = _fts_query(text)
     if fq:
-        lists["fts_rec"] = [r["id"] for r in store.fts_search_records(con, fq, pool)]
-        tr_hits = store.fts_search_translations(con, fq, pool * 4)
-        lists["fts_tr"] = [
-            r["id"] for r in tr_hits if r["translator_id"] == settings.primary_translation
-        ][:pool]
+        lists["fts_rec"] = [
+            r["id"] for r in store.fts_search_records(con, fq, pool, source=one_source)
+        ]
+        tr_hits = store.fts_search_translations(con, fq, pool * 4, translator_ids=translator_ids)
+        lists["fts_tr"] = [r["id"] for r in tr_hits][:pool]
 
     fused: dict[str, float] = {}
     contrib: dict[str, dict] = {}

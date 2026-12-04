@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -12,7 +13,7 @@ from islamic_rag.llm import OpenAICompatClient, redact_secrets, resolve_provider
 from islamic_rag.llm.providers import PROVIDERS
 from islamic_rag.session import store as ss
 from islamic_rag.sources import default_registry
-from web.runtime import INFER_LOCK, settings
+from web.runtime import INFER_LOCK, ensure_ready, settings
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 _registry = default_registry()
@@ -25,6 +26,7 @@ class AgentChatBody(BaseModel):
     sources: list[str] | None = None
     provider: str | None = None
     model: str | None = None
+    deep_research: bool = False
 
 
 def _sse(name: str, data: dict) -> str:
@@ -53,6 +55,20 @@ _RECOMMENDED_HINTS = (
     "claude-3",
     "deepseek-chat",
 )
+
+# Last-resort catalogue when the provider refuses the live list (403) or the
+# network/proxy fails: the API key must still be saveable and the chat usable.
+FALLBACK_MODELS: dict[str, tuple[str, ...]] = {
+    p.id: p.models for p in PROVIDERS.values()
+}
+
+_MODEL_CACHE_TTL_S = 30 * 60
+_MODEL_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_MODEL_CACHE_LOCK = threading.Lock()
+
+
+def _fallback_models(prov) -> list[dict]:
+    return _normalize_models(prov.id, [{"id": mid} for mid in FALLBACK_MODELS.get(prov.id, ())])
 
 
 def _context_label(value) -> str | None:
@@ -105,19 +121,43 @@ def models(request: Request, provider: str | None = None):
             status_code=400,
         )
     prov = resolve_provider(provider)
+    now = time.monotonic()
+    with _MODEL_CACHE_LOCK:
+        cached = _MODEL_CACHE.get(prov.id)
+    if cached and now - cached[0] < _MODEL_CACHE_TTL_S:
+        return {
+            "provider": prov.id,
+            "default_model": prov.default_model,
+            "models": cached[1],
+            "cached": True,
+        }
     try:
         client = OpenAICompatClient(key, prov.base_url, prov.default_model)
         raw = client.list_models()
+        live = _normalize_models(prov.id, raw)
+        if not live:
+            raise RuntimeError("فهرست مدل‌ها خالی برگشت.")
     except ValueError as exc:
         return JSONResponse({"status": "error", "message": str(exc)}, status_code=400)
     except RuntimeError as exc:
-        return JSONResponse(
-            {"status": "error", "message": redact_secrets(str(exc), key)}, status_code=502
-        )
+        _log.warning("model list failed for %s: %s", prov.id, redact_secrets(str(exc), key))
+        return {
+            "provider": prov.id,
+            "default_model": prov.default_model,
+            "models": _fallback_models(prov),
+            "fallback": True,
+            "warning": (
+                "دریافت لیست زنده مدل‌ها ممکن نشد (HTTP 403 یا خطای شبکه)؛ "
+                "لیست پیش‌فرض نمایش داده شد. کلید ذخیره شده است و می‌توانید شناسه مدل را دستی وارد کنید."
+            ),
+        }
+    with _MODEL_CACHE_LOCK:
+        _MODEL_CACHE[prov.id] = (now, live)
     return {
         "provider": prov.id,
         "default_model": prov.default_model,
-        "models": _normalize_models(prov.id, raw),
+        "models": live,
+        "cached": False,
     }
 
 
@@ -200,15 +240,23 @@ async def chat(body: AgentChatBody, request: Request):
             pass
 
     def work() -> None:
+        nonlocal session_id
         try:
             with INFER_LOCK:
+                ensure_ready(emit)
                 result = run_agent(
                     settings, _registry, client, text,
                     sources=body.sources,
                     emit=emit, history=history, cancel_event=cancel,
+                    deep=body.deep_research,
                 )
             con2 = ss.connect_sessions(settings.sessions_db_path)
             try:
+                if ss.get_session(con2, session_id) is None:
+                    # The session may be deleted while the research is running;
+                    # recreating it avoids a foreign-key failure on save.
+                    session_id = ss.create_session(con2, text[:60])
+                    emit("session", {"session_id": session_id})
                 mid = ss.add_message(
                     con2, session_id, "assistant",
                     content=result["answer"], evidence=result["evidence"], meta=result["meta"],

@@ -24,9 +24,17 @@ export const ModelSelector: React.FC<Props> = ({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'free' | 'recommended'>('all');
+  const [customId, setCustomId] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const selected = models.find((m) => m.id === selectedModelId) || models[0];
+  const selected = models.find((m) => m.id === selectedModelId);
+
+  const applyCustom = () => {
+    const id = customId.trim();
+    if (!id) return;
+    onSelect(id);
+    setOpen(false);
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -40,12 +48,13 @@ export const ModelSelector: React.FC<Props> = ({
 
   useEffect(() => {
     if (!open) return;
+    setCustomId(selectedModelId);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, selectedModelId]);
 
   const filtered = models.filter((m) => {
     const matchesSearch =
@@ -67,7 +76,7 @@ export const ModelSelector: React.FC<Props> = ({
         className="inline-flex items-center gap-1.5 text-xs text-inkSoft hover:text-ink hover:bg-parchment px-2.5 py-1.5 rounded-lg transition-colors"
       >
         <span className="max-w-[140px] sm:max-w-[180px] truncate font-medium">
-          {selected ? selected.name : 'انتخاب مدل'}
+          {selected ? selected.name : selectedModelId || 'انتخاب مدل'}
         </span>
         <ChevronDown
           className={`w-3.5 h-3.5 opacity-60 transition-transform duration-300 ease-smooth ${
@@ -122,6 +131,43 @@ export const ModelSelector: React.FC<Props> = ({
               ))}
             </div>
             <span className="text-muted">{filtered.length} مدل</span>
+          </div>
+
+          {/* Manual model id (typing an id the provider did not list) */}
+          <div className="p-2.5 border-b border-hairline space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] text-muted">شناسه دستی مدل</span>
+              {selectedModelId && !selected && (
+                <span className="text-[10px] text-ochre truncate max-w-[180px]" dir="ltr">
+                  {selectedModelId}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                dir="ltr"
+                value={customId}
+                onChange={(e) => setCustomId(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyCustom();
+                  }
+                }}
+                placeholder="provider/model-id"
+                aria-label="شناسه مدل دلخواه"
+                className="flex-1 min-w-0 bg-paper border border-hairline rounded-lg px-2 py-1.5 text-[11px] font-mono text-ink outline-none focus:border-hairlineStrong transition-colors placeholder:text-muted/70"
+              />
+              <button
+                type="button"
+                onClick={applyCustom}
+                disabled={!customId.trim()}
+                className="shrink-0 rounded-lg bg-ink text-white px-2.5 py-1.5 text-[11px] hover:opacity-85 disabled:opacity-30 transition"
+              >
+                استفاده
+              </button>
+            </div>
           </div>
 
           {/* Model List */}

@@ -45,6 +45,7 @@ beforeEach(() => {
     streaming: false,
     error: null,
     plainArabic: false,
+    deepResearch: false,
     drawer: null,
     byok: { provider: "openrouter", model: "", key: "" },
     models: [],
@@ -62,18 +63,18 @@ afterEach(() => {
 describe("App", () => {
   it("renders the research hero with example prompts", async () => {
     render(<App />);
-    expect(await screen.findByText("پژوهش مستند در قرآن کریم")).toBeTruthy();
+    expect(await screen.findByText("پژوهش مستند در قرآن و نهج‌البلاغه")).toBeTruthy();
     expect(screen.getByText("استثنای اضطرار در دروغ")).toBeTruthy();
     expect(screen.getByText("مقایسه ربا و بیع")).toBeTruthy();
     expect(screen.getByText("صبر در سختی‌ها")).toBeTruthy();
     expect(screen.getByPlaceholderText("پرسش یا گزاره پژوهشی خود را بنویسید...")).toBeTruthy();
   });
 
-  it("has no fast/deep research toggle anywhere", async () => {
+  it("renders the deep research toggle", async () => {
     render(<App />);
-    await screen.findByText("پژوهش مستند در قرآن کریم");
-    expect(screen.queryByText("حالت سریع")).toBeNull();
-    expect(screen.queryByText("پژوهش عمیق")).toBeNull();
+    await screen.findByText("پژوهش مستند در قرآن و نهج‌البلاغه");
+    expect(screen.getByLabelText("پژوهش عمیق")).toBeTruthy();
+    expect(screen.getByText("پژوهش عمیق")).toBeTruthy();
   });
 
   it("opens the BYOK modal when sending without a key", async () => {

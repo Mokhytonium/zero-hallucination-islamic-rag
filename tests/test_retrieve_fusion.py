@@ -39,6 +39,7 @@ def _record(rid: str, sura: int, aya: int) -> dict:
         "aya": aya,
         "text_display": f"نص {sura}:{aya}",
         "text_index": f"نص {sura}:{aya}",
+        "source": rid.split(":", 1)[0],
         "metadata": '{"surah_name": "بقره"}',
     }
 

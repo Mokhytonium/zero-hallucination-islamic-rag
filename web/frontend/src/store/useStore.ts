@@ -43,6 +43,7 @@ interface State {
   loadingSession: boolean;
   error: string | null;
   plainArabic: boolean;
+  deepResearch: boolean;
   drawer: VerifiedVerse | null;
   byok: Byok;
   models: ModelOption[];
@@ -63,6 +64,7 @@ interface State {
   cancel: () => void;
   dismissError: () => void;
   togglePlainArabic: () => void;
+  setDeepResearch: (v: boolean) => void;
   openDrawer: (v: VerifiedVerse) => void;
   closeDrawer: () => void;
 }
@@ -74,6 +76,7 @@ const uid = () => `m${Date.now()}_${counter++}`;
 let sessionLoadToken = 0;
 
 const PLAIN_ARABIC_PREF = "qr_plain_arabic";
+const DEEP_RESEARCH_PREF = "qr_deep_research";
 
 function loadByok(): Byok {
   const provider = sessionStorage.getItem(PROVIDER_STORAGE);
@@ -106,6 +109,7 @@ export const useStore = create<State>((set, get) => ({
   loadingSession: false,
   error: null,
   plainArabic: readBoolPref(PLAIN_ARABIC_PREF, false),
+  deepResearch: readBoolPref(DEEP_RESEARCH_PREF, false),
   drawer: null,
   byok: { provider: "openrouter", model: "", key: "" },
   models: [],
@@ -152,7 +156,10 @@ export const useStore = create<State>((set, get) => ({
       set({
         models,
         isLoadingModels: false,
-        fetchStatus: `${models.length} مدل زنده از پروایدر دریافت شد.`,
+        fetchStatus: res.fallback
+          ? res.warning ||
+            "لیست پیش‌فرض نمایش داده شد؛ شناسه مدل را می‌توانید دستی وارد کنید."
+          : `${models.length} مدل زنده از پروایدر دریافت شد.`,
       });
       return true;
     } catch (err) {
@@ -313,6 +320,7 @@ export const useStore = create<State>((set, get) => ({
           session_id: activeSessionId,
           provider: byok.provider,
           model: byok.model || null,
+          deep_research: get().deepResearch,
         },
         byok.key,
         abort.signal,
@@ -338,6 +346,10 @@ export const useStore = create<State>((set, get) => ({
     const next = !get().plainArabic;
     writePref(PLAIN_ARABIC_PREF, next ? "1" : "0");
     set({ plainArabic: next });
+  },
+  setDeepResearch: (v) => {
+    writePref(DEEP_RESEARCH_PREF, v ? "1" : "0");
+    set({ deepResearch: v });
   },
   openDrawer: (v) => set({ drawer: v }),
   closeDrawer: () => set({ drawer: null }),

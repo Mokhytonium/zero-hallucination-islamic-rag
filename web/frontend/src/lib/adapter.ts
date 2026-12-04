@@ -1,4 +1,13 @@
-import type { ContextVerse, Evidence, VerifiedVerse, VerdictLabel, VerseView } from "../types";
+import type {
+  ContextVerse,
+  Evidence,
+  Label,
+  NahjKind,
+  SourceId,
+  VerifiedVerse,
+  VerdictLabel,
+  VerseView,
+} from "../types";
 import { stripDiacritics } from "./arabic";
 
 const REVELATION: Record<string, string> = {
@@ -29,19 +38,36 @@ function toContext(v: VerseView | null): ContextVerse | null {
 
 const LABELS: VerdictLabel[] = ["Direct_Match", "Conditional_Match", "Contradiction"];
 
+const NAHJ_KINDS: string[] = ["kh", "lt", "hk", "mq", "eq"];
+
+function sourceOf(e: Evidence): SourceId {
+  if (e.source === "nahj" || e.source === "quran") return e.source;
+  const doc = e.doc_id || e.ids?.[0] || "";
+  return doc.startsWith("nahj:") ? "nahj" : "quran";
+}
+
 /** Adapt a byte-exact backend evidence_payload into the design's view-model.
  * Every field originates from SQLite hydration; the LLM never supplies verse text. */
 export function toVerifiedVerse(e: Evidence): VerifiedVerse {
   const relevance = e.rerank_score ?? e.score ?? 0;
-  const label = (LABELS.includes(e.label as VerdictLabel) ? e.label : "Direct_Match") as VerdictLabel;
+  const label: Label = LABELS.includes(e.label as VerdictLabel)
+    ? (e.label as VerdictLabel)
+    : "Unverified";
+  const source = sourceOf(e);
+  const parts = (e.doc_id || "").split(":");
+  const kind = source === "nahj" && NAHJ_KINDS.includes(parts[1]) ? (parts[1] as NahjKind) : undefined;
+  const number = kind && Number.isFinite(Number(parts[2])) ? Number(parts[2]) : null;
   return {
     doc_id: e.doc_id,
     ids: e.ids?.length ? e.ids : [e.doc_id],
-    source: "quran",
+    source,
+    kind,
+    number,
     surah_name: e.surah_name,
     sura: e.sura,
     aya: e.aya_start,
     address: e.address,
+    translation: e.translation_fa,
     revelation_place: REVELATION[e.revelation_place ?? ""] ?? e.revelation_place ?? "",
     page: e.page ?? null,
     juz: e.juz ?? null,
@@ -50,7 +76,10 @@ export function toVerifiedVerse(e: Evidence): VerifiedVerse {
     reason: e.reason ?? "",
     text_display: e.text_display,
     text_plain: stripDiacritics(e.text_display),
-    translations: { makarem: e.translation_fa, "fa.makarem": e.translation_fa },
+    translations:
+      source === "nahj"
+        ? { "fa.jaafari": e.translation_fa }
+        : { makarem: e.translation_fa, "fa.makarem": e.translation_fa },
     external_url: e.external_url,
     context: { before: toContext(e.context?.before ?? null), after: toContext(e.context?.after ?? null) },
     signals: {

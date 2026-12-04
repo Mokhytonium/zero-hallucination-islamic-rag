@@ -79,4 +79,4 @@ def test_client_empty_retries_then_returns_empty(tmp_path, monkeypatch):
     client = _FakeClient(content="not json")
     out = judge.call_judge(s, "گزاره", [_cand()], client=client, enforce_budget=False)
     assert out == []
-    assert client.calls == 5
+    assert client.calls == 2

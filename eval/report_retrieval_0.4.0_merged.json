@@ -1,0 +1,134 @@
+{
+  "meta": {
+    "timestamp_utc": "2026-11-27T02:20:07+00:00",
+    "pipeline_version": "0.4.0",
+    "judge_prompt_sha256_8": "97802ef8",
+    "embed_model": "BAAI/bge-m3",
+    "judge_model": "google/gemini-2.5-flash-lite",
+    "reranker": "BAAI/bge-reranker-v2-m3",
+    "rerank_pool": 80,
+    "retrieval_pool": 150,
+    "top_k": 15,
+    "max_candidates_per_source": 12,
+    "translation": "fa.makarem",
+    "gold_items": 50
+  },
+  "retrieval": {
+    "n": 50,
+    "k": 15,
+    "recall@3": 0.3667,
+    "recall@10": 0.55,
+    "recall@15": 0.59,
+    "mrr": 0.4201,
+    "success@5": 0.54,
+    "success@15": 0.72,
+    "misses": [
+      {
+        "id": 5,
+        "statement": "عدالت و دادگری حتی علیه خودتان باید رعایت شود.",
+        "relevant": [
+          "quran:4:135",
+          "quran:5:8"
+        ]
+      },
+      {
+        "id": 8,
+        "statement": "تواضع و فروتنی در برابر مؤمنان پسندیده است.",
+        "relevant": [
+          "quran:17:37",
+          "quran:25:63"
+        ]
+      },
+      {
+        "id": 9,
+        "statement": "بخشش و گذشت از خطای دیگران بهتر از انتقام است.",
+        "relevant": [
+          "quran:3:134",
+          "quran:42:40"
+        ]
+      },
+      {
+        "id": 27,
+        "statement": "دنیا محل آزمایش است نه هدف نهایی.",
+        "relevant": [
+          "quran:3:185",
+          "quran:67:2"
+        ]
+      },
+      {
+        "id": 29,
+        "statement": "قیامت و روز جزا حق و حتمی است.",
+        "relevant": [
+          "quran:22:7"
+        ]
+      },
+      {
+        "id": 30,
+        "statement": "خداوند به همه چیز داناست و از درون دل‌ها آگاه است.",
+        "relevant": [
+          "quran:50:16",
+          "quran:67:13"
+        ]
+      },
+      {
+        "id": 31,
+        "statement": "صبر در برابر مشکلات فضیلت نیست و باید فوراً خشمگین شد.",
+        "relevant": [
+          "quran:2:153",
+          "quran:3:146"
+        ]
+      },
+      {
+        "id": 32,
+        "statement": "تکبر و خودبرتربینی پسندیده است.",
+        "relevant": [
+          "quran:16:23",
+          "quran:31:18"
+        ]
+      },
+      {
+        "id": 35,
+        "statement": "غیبت کردن کار خوبی است.",
+        "relevant": [
+          "quran:49:12"
+        ]
+      },
+      {
+        "id": 38,
+        "statement": "ازدواج با همسر سابق فرزندخوانده برای همه مردان مجاز است.",
+        "relevant": [
+          "quran:33:37"
+        ]
+      },
+      {
+        "id": 40,
+        "statement": "آیه لعان درباره هر اختلاف خانوادگی است.",
+        "relevant": [
+          "quran:24:6"
+        ]
+      },
+      {
+        "id": 43,
+        "statement": "ید به معنای دست انسان برای گرفتن اشیا است.",
+        "relevant": [
+          "quran:48:10"
+        ]
+      },
+      {
+        "id": 45,
+        "statement": "انسان پس از مرگ دوباره زنده نمی‌شود.",
+        "relevant": [
+          "quran:36:79",
+          "quran:75:3"
+        ]
+      },
+      {
+        "id": 46,
+        "statement": "هیچ روز جزایی وجود ندارد.",
+        "relevant": [
+          "quran:22:7"
+        ]
+      }
+    ]
+  }
+}

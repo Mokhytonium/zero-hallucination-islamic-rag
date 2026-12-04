@@ -15,8 +15,9 @@
 - [رابط کاربری React](#رابط-کاربری-react)
 - [حافظه‌ی چند‌نوبتی (sessions)](#حافظهی-چندنوبتی-sessions)
 - [چهار اصلاح هسته‌ی استدلال](#چهار-اصلاح-هستهی-استدلال)
+- [اصلاحات دور پنجم (پرامپت v5)](#اصلاحات-دور-پنجم-پرامپت-v5)
 - [تشخیص زنده‌ی سبد شواهد خالی](#تشخیص-زندهی-سبد-شواهد-خالی)
-- [اعداد اندازه‌گیری‌شده](#اعداد-اندازهگیری شده)
+- [اعداد اندازه‌گیری‌شده](#اعداد-اندازهگیری-شده)
 - [اجرا](#اجرا)
 - [محدودیت‌های صادقانه](#محدودیتهای-صادقانه)
 
@@ -63,6 +64,7 @@ web/
 - runtime هرگز از کلید پروژه (`settings.openrouter_api_key`) استفاده نمی‌کند. تنها مسیر eval/آفلاین مجاز به کلید `.env` است.
 - `OpenAICompatClient` کلید را در `SecretStr` نگه می‌دارد (`repr=False`)، `trust_env=False` (quirkِ `NO_PROXY` شامل `[::1]`)، retry با backoff برای ۴۲۹/۵xx و سقف انتظار ۳۰ ثانیه، و هر خطا را با `redact_secrets` پاک می‌کند.
 - providerها: `openrouter` (`https://openrouter.ai/api/v1`)، `google` (`https://generativelanguage.googleapis.com/v1beta/openai`)، `openai` (`https://api.openai.com/v1`). مدل پیش‌فرض openrouter: `google/gemini-2.5-flash-lite`.
+- **کاتالوگ مدل (`GET /api/agent/models`):** تنها درخواست بیرونیِ حساس به پروکسیِ سیستم است (`trust_env=True`؛ چت همچنان `trust_env=False`). هدر `User-Agent` مرورگری + `HTTP-Referer` + `Accept: application/json` می‌فرستد، نتیجه را ۳۰ دقیقه کش می‌کند، و در ۴۰۳/خطای شبکه/لیست خالی به‌جای خطا پاسخ ۲۰۰ با لیست `FALLBACK_MODELS` و هشدار فارسی برمی‌گرداند — ذخیره‌ی کلید BYOK هرگز به موفقیت این endpoint گره نمی‌خورد. `ModelSelector` علاوه بر لیست، امکان تایپ/انتخاب دستی شناسه‌ی مدل را دارد.
 - سمت کلاینت: کلید پیش‌فرض در `sessionStorage` (نه localStorage)، ورودی masked، هرگز در تاریخچه/اکسپورت.
 
 ## رجیستری منابع (SourceRegistry)
@@ -97,7 +99,7 @@ web/
 |---|---|---|
 | `session` | `{session_id}` | شروع |
 | `thinking_step` | `{hop, phase, title, detail, queries?}` | هر گام (planning/retrieval/gap/chain/final) |
-| `evidence_payload` | `{doc_id, ids, address, surah_name, sura, aya_start, aya_end, label, reason, score, rrf_score, rerank_score, signals, text_display, translation_fa, revelation_place, page, juz, context:{before,after}, tier, external_url, tafsir_snippet:null}` | هر شاهد APPROVED (از `_hydrate`) |
+| `evidence_payload` | `{doc_id, ids, address, doc_title, surah_name, sura, aya_start, aya_end, label, reason, score, rrf_score, rerank_score, signals, text_display, translation_fa, revelation_place, page, juz, context:{before,after}, tier, external_url, tafsir_snippet:null}` | هر شاهد APPROVED (از `_hydrate`) |
 | `text_delta` | `{delta}` | تکه‌های نثر فارسی Reasoner |
 | `ref_rejected` | `{doc_id, reason}` | تگ REF نامعتبر/ردشده |
 | `cost` | `{prompt_tokens, completion_tokens, model}` | پس از هر فراخوانی LLM (بدون کلید) |
@@ -114,6 +116,8 @@ endpointهای موجود `/api/verse`، `/api/concordance`، `/api/status`، `/
 
 **بافرینگ REF across-packet:** پارسر `[[REF:doc_id]]` در `text_delta` تگ را میان بسته‌های SSE بافر می‌کند؛ تا وقتی `]]` بسته نشده، تگ خام هرگز لحظه‌ای در صفحه چشمک نمی‌زند. متن فارسیِ غیرِ REF بی‌درنگ استریم می‌شود. کیفیت: responsive تا موبایل، `focus-visible`، `prefers-reduced-motion`، RTL کامل.
 
+**پاک‌سازی بعد از تگ + حذف کارت تکراری:** مدل گاهی بعد از `[[REF:…]]` نقطه/ویرگول می‌گذارد؛ پارسر فقط علائم نگارشیِ سرگردانِ آغازین (`/^\s*[.،؛]+\s*/`) را حذف می‌کند و فضای مشروع میان کلمات را نگه می‌دارد (وگرنه استریم کاراکتری کلمات را می‌چسباند). `dedupeRefSegments` پیش از رندر، هر `doc_id` را حداکثر یک کارت کامل می‌کند و نثر اطراف را بدون فاصله‌ی مصنوعی به‌هم می‌چسباند؛ همین تابع در «کپی پاسخ» هم اعمال می‌شود.
+
 ## حافظه‌ی چند‌نوبتی (sessions)
 
 `session/store.py` روی `data/sessions.db` پیام‌ها + شواهد + meta را per session نگه می‌دارد. hop بعدی تاریخچه را در context دارد (`reasoner_user(..., history)`). تاریخچه در UI از `GET /api/agent/sessions` خوانده و پس از reload ماندگار است.
@@ -128,6 +132,17 @@ endpointهای موجود `/api/verse`، `/api/concordance`، `/api/status`، `/
 4. **حذف کلیشه‌گویی:** بند `STYLE — NO CLICHÉS` مقدمه/نتیجه‌ی کلیشه‌ای («در قرآن کریم، اصل بر…»، «به طور خلاصه…») را ممنوع کرد و معرفی دقیق هر آیه را با نمونه‌ی «قرآن در ماجرای اکراه بر کفر می‌فرماید: [[REF:quran:16:106]]» جایگزین کرد.
 
 تغییرات ساختاری (۱ و ۳) با تست واحد اثبات شدند؛ انطباق مدل با قفل grounding و سبک (۲ و ۴) دستور به LLM است و در اجرای زنده سنجیده می‌شود.
+
+## اصلاحات دور پنجم (پرامپت v5)
+
+`agent_prompt_version="5"` (کش‌های قبلی بی‌اعتبار) چهار قاعده‌ی ترکیب/پیوستگی و یک اصلاح داده‌ای افزود:
+
+1. **مرز جمله در هر تگ:** جمله باید در `[[REF:doc_id]]` تمام شود و جمله‌ی بعد مستقل شروع شود؛ ادامه با «که/و/اما/زیرا» پس از تگ ممنوع است تا کارت استناد وسط جمله‌ی ناتمام ننشیند و نثرِ بعدش «دنباله‌ی جمله‌ی قبلی» خوانده نشود.
+2. **ترتیب و تعادل دو کورپاس:** در پرسش ترکیبی، قرآن منبع پایه و اول است و نهج‌البلاغه در شرح/تکمیل می‌آید؛ سقف شواهد نهایی ۵–۶ مورد کلیدی و متوازن (نه فهرست ۱۲ نقل‌قول).
+3. **پیوستگی نقل‌قول/داستان:** اگر آیه‌ی بازیابی‌شده آغاز نقل‌قول یا داستانی است که در همان آیه تمام نمی‌شود (نمونه: مریم ۱۹:۳۰–۳۳)، GAP detector باید با `get_verse_context`/`chain_doc_ids` آیات بعدی را بیاورد و `done` را نکند مگر هیچ نقل‌قولِ آغازشده‌ای ناتمام نماند. ارکستراتور نیز آیه‌ی بعد را واقعاً به استخر می‌افزاید (`test_chain_pulls_next_verse_for_unfinished_passage`).
+4. **انتساب مخاطب نهج:** `retrieve.format_doc_title` عنوان کامل («نامه 53: به مالک اشتر نخعی») را در `Candidate.doc_title` می‌گذارد؛ این مقدار به `evidence_payload.doc_title`، به ورودی داور (`document_title`) و به شواهد Reasoner (`document`) می‌رود، و هر دو پرامپت صریحاً می‌گویند مخاطب یک نامه/خطبه را به سند دیگر نسبت ندهند. `format_address` (لینک/کارت) کوتاه می‌ماند و عنوان کامل فقط در مسیر استدلال استفاده می‌شود.
+
+اصلاحات ۱–۳ دستور به مدل‌اند و در اجرای زنده سنجیده می‌شوند؛ اصلاح ۳ و ۴ لایه‌ی داده/ابزار هم دارند و با تست واحد پوشش داده شده‌اند.
 
 ## تشخیص زنده‌ی سبد شواهد خالی
 
@@ -149,8 +164,8 @@ endpointهای موجود `/api/verse`، `/api/concordance`، `/api/status`، `/
 
 | مورد | مقدار | روش |
 |---|---|---|
-| تست بک‌اند | **۹۶ passed** | `uv run pytest -q` (شامل ارکستراتور، refs، judge client، llm client، sanitize، sources، session، api_agent، retrieve sources) |
-| تست فرانت‌اند | **۲۵ passed** | `npx vitest run` (refs ۸، helpers ۷، store ۶، App jsdom ۴) |
+| تست بک‌اند | **۱۲۱ passed** | `uv run pytest -q` (شامل ارکستراتور، refs، judge client، llm client، sanitize، sources/نهج، session، api_agent، retrieve sources) |
+| تست فرانت‌اند | **۵۰ passed** | `npx vitest run` (۶ فایل: refs، adapter، format، store، InlineVerseCard، App jsdom) |
 | lint | **پاک** | `uv run ruff check src web tests` |
 | بازیابی سبک (آفلاین) | ۸ کاندید/گزاره | سه گزاره‌ی نمونه، مدل محلی، بدون کلید runtime |
 | داور واقعی (آفلاین) | ۶/۸ تأیید | «نیکی به پدر و مادر خوب است»، مسیر eval و مسیر client هر دو |
@@ -188,4 +203,4 @@ npm run test       # vitest
 - تشخیص سبد خالیِ زنده هنوز باز است (هسته آفلاین سالم اثبات شد؛ لاگ تشخیصی برای pinpoint آماده است).
 - فاز ۶ (eval ایجنت روی طلایی) اجرا نشده؛ هیچ عدد بازیابی/دقت برای ایجنت ادعا نمی‌شود.
 - تفسیر فقط جایگاه آینده است (`tafsir_snippet=null`)؛ هیچ scrape/ترجمه انجام نشده.
-- منابع حدیثی (نهج‌البلاغه/کافی) ثبت نشده‌اند؛ رجیستری آماده‌ی افزودن است.
+- نهج‌البلاغه در رجیستری ثبت شده و هم‌سطح قرآن بازیابی/داوری می‌شود (`NahjSource`، پیشوند `nahj:`، لینک `nahj.makarem.ir`)؛ الکافی هنوز ثبت نشده است.

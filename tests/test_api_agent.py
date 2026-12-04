@@ -25,8 +25,10 @@ def fake_run_agent(settings, registry, client, message, **kw):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(webapp, "_warmup", lambda: None)
+    monkeypatch.setattr(api_agent, "ensure_ready", lambda emit=None: None)
     monkeypatch.setattr(api_agent, "run_agent", fake_run_agent)
     monkeypatch.setattr(api_agent.settings, "data_dir", tmp_path)
+    api_agent._MODEL_CACHE.clear()
     with TestClient(webapp.app) as c:
         yield c
 
@@ -90,7 +92,7 @@ def test_providers_endpoint(client):
     assert {"openrouter", "google", "openai"} <= ids
 
 
-def test_chat_contract_has_no_mode_flag(client, monkeypatch):
+def test_chat_defaults_to_fast_mode(client, monkeypatch):
     captured = {}
 
     def spy(settings, registry, client_, message, **kw):
@@ -99,7 +101,79 @@ def test_chat_contract_has_no_mode_flag(client, monkeypatch):
 
     monkeypatch.setattr(api_agent, "run_agent", spy)
     _stream(client, {"message": "صبر"}, {"X-LLM-Key": KEY})
-    assert "deep_research" not in captured
+    assert captured["deep"] is False
+
+
+def test_chat_forwards_deep_research(client, monkeypatch):
+    captured = {}
+
+    def spy(settings, registry, client_, message, **kw):
+        captured.update(kw)
+        return fake_run_agent(settings, registry, client_, message, **kw)
+
+    monkeypatch.setattr(api_agent, "run_agent", spy)
+    _stream(client, {"message": "صبر", "deep_research": True}, {"X-LLM-Key": KEY})
+    assert captured["deep"] is True
+
+
+def test_sources_pass_through_to_agent(client, monkeypatch):
+    captured = {}
+
+    def spy(settings, registry, client_, message, **kw):
+        captured.update(kw)
+        return fake_run_agent(settings, registry, client_, message, **kw)
+
+    monkeypatch.setattr(api_agent, "run_agent", spy)
+    _stream(client, {"message": "صبر", "sources": ["nahj"]}, {"X-LLM-Key": KEY})
+    assert captured["sources"] == ["nahj"]
+
+
+def test_verse_endpoint_for_nahj_doc(client, tmp_path):
+    from islamic_rag import store
+
+    db = tmp_path / "quran.db"  # fixture redirects settings.data_dir to tmp_path
+    con = store.connect(db)
+    store.init_schema(con)
+    meta = json.dumps(
+        {
+            "kind": "kh",
+            "kind_fa": "خطبه",
+            "number": 18,
+            "para_idx": 3,
+            "para_count": 4,
+            "title_fa": "نکوهش اختلاف عالمان",
+            "heading_fa": "حکم از آن قرآن است",
+            "attribution": "امام علی(ع)",
+        }
+    )
+    con.executemany(
+        "INSERT INTO records(id, source, sura, aya, text_display, text_index, prev_id, next_id,"
+        " metadata) VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+            ("nahj:kh:18:2", "nahj", 1018, 2, "پیشین", "پیشین", None, "nahj:kh:18:3", meta),
+            ("nahj:kh:18:3", "nahj", 1018, 3, "أَمْ أَنْزَلَ", "ام انزل", "nahj:kh:18:2", None, meta),
+        ],
+    )
+    con.execute(
+        "INSERT INTO sources(id, kind, name) VALUES (?, 'translation', ?)",
+        ("fa.jaafari", "ترجمه فارسی محمدتقی جعفری"),
+    )
+    con.execute(
+        "INSERT INTO translations(record_id, translator_id, language, text_display, text_index)"
+        " VALUES (?,?,?,?,?)",
+        ("nahj:kh:18:3", "fa.jaafari", "fa", "یا خداوند دینی ناقص فرستاده", "یا خداوند"),
+    )
+    store.rebuild_fts(con)
+    con.commit()
+    con.close()
+    data = client.get("/api/verse?ids=nahj:kh:18:3").json()
+    assert data["source"] == "nahj"
+    assert data["address"] == "نهج‌البلاغه، خطبه 18، قطعه‌ی 3"
+    assert data["nahj"]["kind"] == "kh"
+    assert data["nahj"]["number"] == 18
+    assert data["nahj"]["attribution"] == "امام علی(ع)"
+    assert data["translations"]["fa.jaafari"] == "یا خداوند دینی ناقص فرستاده"
+    assert data["before"]["id"] == "nahj:kh:18:2"
 
 
 def test_models_endpoint_normalizes(client, monkeypatch):
@@ -138,11 +212,33 @@ def test_models_missing_key_rejected(client):
     assert r.json()["code"] == "missing_key"
 
 
-def test_models_provider_error_redacts_key(client, monkeypatch):
+def test_models_provider_error_falls_back_without_blocking_key(client, monkeypatch):
     def boom(self):
-        raise RuntimeError(f"provider rejected {KEY}")
+        raise RuntimeError(f"provider rejected {KEY} (HTTP 403)")
 
     monkeypatch.setattr(api_agent.OpenAICompatClient, "list_models", boom)
     r = client.get("/api/agent/models?provider=openrouter", headers={"X-LLM-Key": KEY})
-    assert r.status_code == 502
+    assert r.status_code == 200
+    data = r.json()
+    assert data["fallback"] is True
+    assert data["warning"]
+    ids = {m["id"] for m in data["models"]}
+    assert "google/gemini-2.5-flash-lite" in ids
     assert KEY not in r.text
+
+
+def test_models_cached_for_second_call(client, monkeypatch):
+    calls = []
+
+    def fake_list(self):
+        calls.append(1)
+        return [{"id": "google/gemini-2.5-flash", "name": "Gemini 2.5 Flash"}]
+
+    monkeypatch.setattr(api_agent.OpenAICompatClient, "list_models", fake_list)
+    headers = {"X-LLM-Key": KEY}
+    first = client.get("/api/agent/models?provider=openrouter", headers=headers).json()
+    second = client.get("/api/agent/models?provider=openrouter", headers=headers).json()
+    assert len(calls) == 1
+    assert first["cached"] is False
+    assert second["cached"] is True
+    assert second["models"] == first["models"]

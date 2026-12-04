@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowUpLeft, BookOpen, Copy, Check } from 'lucide-react';
-import { VerifiedVerse } from '../types';
+import { Label, VerifiedVerse } from '../types';
 import { copyText, toPersianDigits } from '../lib/format';
 import { useToast } from '../store/useToast';
 
@@ -8,6 +8,34 @@ interface Props {
   verse: VerifiedVerse;
   plainArabic: boolean;
   onOpenDrawer: (verse: VerifiedVerse) => void;
+}
+
+const SOURCE_UI = {
+  quran: { label: 'قرآن کریم', noun: 'آیه', accent: '' },
+  nahj: { label: 'نهج البلاغه', noun: 'روایت', accent: 'border-r-[3px] border-r-ochre' }
+} as const;
+
+const KIND_FA: Record<string, string> = {
+  kh: 'خطبه',
+  lt: 'نامه',
+  hk: 'حکمت',
+  mq: 'مقدمه',
+  eq: 'اقتباس'
+};
+
+const VERDICT_META: Record<Label, { label: string; dot: string; text: string }> = {
+  Direct_Match: { label: 'تطبیق مستقیم', dot: 'bg-pine', text: 'text-pine' },
+  Conditional_Match: { label: 'قید و استثنا', dot: 'bg-ochre', text: 'text-ochre' },
+  Contradiction: { label: 'دیدگاه مخالف', dot: 'bg-crimson', text: 'text-crimson' },
+  Unverified: { label: 'تأییدنشده', dot: 'bg-hairlineStrong', text: 'text-muted' }
+};
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
 }
 
 export const InlineVerseCard: React.FC<Props> = ({
@@ -19,24 +47,23 @@ export const InlineVerseCard: React.FC<Props> = ({
   const [copied, setCopied] = useState(false);
   const pushToast = useToast((s) => s.push);
 
-  const verdictMeta = {
-    Direct_Match: { label: 'تطبیق مستقیم', dot: 'bg-pine', text: 'text-pine' },
-    Conditional_Match: { label: 'قید و استثنا', dot: 'bg-ochre', text: 'text-ochre' },
-    Contradiction: { label: 'دیدگاه مخالف', dot: 'bg-crimson', text: 'text-crimson' }
-  }[verse.label];
+  const ui = SOURCE_UI[verse.source] ?? SOURCE_UI.quran;
+  const host = hostOf(verse.external_url) || 'quran.com';
+
+  const verdictMeta = VERDICT_META[verse.label] ?? VERDICT_META.Unverified;
 
   const handleCopy = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const ok = await copyText(
-      `${verse.text_display}\n${verse.translations.makarem}\n(${verse.address})`
+      `${verse.text_display}\n${verse.translation}\n(${verse.address})`
     );
     if (!ok) {
-      pushToast('کپی آیه ممکن نشد.', 'error');
+      pushToast(`کپی ${ui.noun} ممکن نشد.`, 'error');
       return;
     }
     setCopied(true);
-    pushToast('آیه همراه با ترجمه کپی شد.', 'success');
+    pushToast(`${ui.noun} همراه با ترجمه کپی شد.`, 'success');
     setTimeout(() => setCopied(false), 1600);
   };
 
@@ -57,7 +84,7 @@ export const InlineVerseCard: React.FC<Props> = ({
         href={verse.external_url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block rounded-xl bg-parchment/80 hover:bg-parchment border border-hairline hover:border-hairlineStrong px-5 py-4 group transition-[background-color,border-color,transform,box-shadow] duration-300 ease-smooth hover:-translate-y-0.5 hover:shadow-cardHover"
+        className={`block rounded-xl bg-parchment/80 hover:bg-parchment border border-hairline hover:border-hairlineStrong px-5 py-4 group transition-[background-color,border-color,transform,box-shadow] duration-300 ease-smooth hover:-translate-y-0.5 hover:shadow-cardHover ${ui.accent}`}
       >
         {/* Quiet Top Meta Line */}
         <div className="flex items-center justify-between gap-2 pb-3 mb-3.5 border-b border-hairline/70 text-xs">
@@ -68,6 +95,15 @@ export const InlineVerseCard: React.FC<Props> = ({
             <span className={`text-[11px] font-medium ${verdictMeta.text}`}>
               {verdictMeta.label}
             </span>
+            <span
+              className={`hidden sm:inline-flex rounded-full border px-1.5 py-0.5 text-[10px] leading-4 ${
+                verse.source === 'nahj'
+                  ? 'border-ochre/40 text-ochre'
+                  : 'border-hairline text-muted'
+              }`}
+            >
+              {ui.label}
+            </span>
           </div>
 
           <div className="flex items-center gap-3 text-[11px] text-muted">
@@ -75,7 +111,7 @@ export const InlineVerseCard: React.FC<Props> = ({
               <bdi>{verse.doc_id}</bdi>
             </span>
             <span className="inline-flex items-center gap-0.5 group-hover:text-ink transition-colors">
-              <span>quran.com</span>
+              <span>{host}</span>
               <ArrowUpLeft className="w-3 h-3" />
             </span>
           </div>
@@ -88,16 +124,24 @@ export const InlineVerseCard: React.FC<Props> = ({
 
         {/* Persian Translation */}
         <p className="text-[13.5px] leading-7 text-inkSoft mb-3.5">
-          {verse.translations.makarem}
+          {verse.translation}
         </p>
 
         {/* Subtle Utility Bar */}
         <div className="flex items-center justify-between pt-2 text-[11px] text-muted">
-          <span>
-            {verse.revelation_place} · صفحه{' '}
-            {verse.page === null ? '—' : toPersianDigits(verse.page)} · جزء{' '}
-            {verse.juz === null ? '—' : toPersianDigits(verse.juz)}
-          </span>
+          {verse.source === 'nahj' ? (
+            <span>
+              {verse.kind ? KIND_FA[verse.kind] : 'نهج‌البلاغه'}
+              {verse.number != null ? ` ${toPersianDigits(verse.number)}` : ''} · قطعه{' '}
+              {toPersianDigits(verse.aya)}
+            </span>
+          ) : (
+            <span>
+              {verse.revelation_place} · صفحه{' '}
+              {verse.page == null ? '—' : toPersianDigits(verse.page)} · جزء{' '}
+              {verse.juz == null ? '—' : toPersianDigits(verse.juz)}
+            </span>
+          )}
 
           <div className="flex items-center gap-3">
             <button
@@ -144,7 +188,7 @@ export const InlineVerseCard: React.FC<Props> = ({
               معنایی {toPersianDigits(verse.signals.semantic)}٪ · واژگانی{' '}
               {toPersianDigits(verse.signals.lexical)}٪
             </span>
-            <span className="text-pine font-medium">کلیک برای quran.com ↖</span>
+            <span className="text-pine font-medium">کلیک برای {host} ↖</span>
           </div>
         </div>
       )}

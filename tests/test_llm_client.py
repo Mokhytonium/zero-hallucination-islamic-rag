@@ -111,8 +111,12 @@ def test_list_models_returns_catalogue(monkeypatch):
     models = _client().list_models()
     assert [m["id"] for m in models] == ["google/gemini-2.5-flash-lite", "openai/gpt-4o"]
     assert calls[0][0].endswith("/models")
-    assert calls[0][1]["trust_env"] is False
-    assert calls[0][1]["headers"]["Authorization"] == f"Bearer {KEY}"
+    assert calls[0][1]["trust_env"] is True  # traversal through the system proxy
+    headers = calls[0][1]["headers"]
+    assert headers["Authorization"] == f"Bearer {KEY}"
+    assert headers["Accept"] == "application/json"
+    assert headers["User-Agent"].startswith("Mozilla/5.0")
+    assert headers["HTTP-Referer"]
 
 
 def test_list_models_error_redacts_key(monkeypatch):

@@ -1,6 +1,6 @@
 from .. import store
 from ..normalize import normalize
-from ..retrieve import Candidate
+from ..retrieve import Candidate, format_address
 from ..settings import Settings
 from ..sources.registry import SourceRegistry
 
@@ -57,7 +57,7 @@ def concordance(settings: Settings, word: str) -> dict:
         samples.append(
             {
                 "id": r["id"],
-                "address": f"{meta.get('surah_name', '')} ({r['sura']}:{r['aya']})",
+                "address": format_address(r["source"], meta, r["sura"], r["aya"]),
             }
         )
     return {"word": token, "count": count, "samples": samples}

@@ -71,12 +71,51 @@ describe("toVerifiedVerse", () => {
     expect(v.aya).toBe(255);
   });
 
-  it("guards an unknown label to Direct_Match", () => {
+  it("preserves Unverified instead of inventing a match", () => {
     const v = toVerifiedVerse({ ...base, label: "Unverified" });
-    expect(v.label).toBe("Direct_Match");
+    expect(v.label).toBe("Unverified");
   });
 
   it("keeps a Conditional_Match label intact", () => {
     expect(toVerifiedVerse({ ...base, label: "Conditional_Match" }).label).toBe("Conditional_Match");
+  });
+
+  it("infers nahj source from doc_id when payload omits source", () => {
+    const nahj = {
+      ...base,
+      doc_id: "nahj:kh:18:3",
+      id: "nahj:kh:18:3",
+      ids: ["nahj:kh:18:3"],
+      source: undefined,
+      address: "نهج‌البلاغه، خطبه 18، قطعه‌ی 3",
+      surah_name: undefined,
+      aya_start: 3,
+      aya_end: 3,
+      revelation_place: null,
+      page: null,
+      juz: null,
+      external_url: "https://nahj.makarem.ir/speech/16",
+    } as unknown as Evidence;
+    const v = toVerifiedVerse(nahj);
+    expect(v.source).toBe("nahj");
+    expect(v.kind).toBe("kh");
+    expect(v.number).toBe(18);
+    expect(v.aya).toBe(3);
+    expect(v.translations["fa.jaafari"]).toBe(base.translation_fa);
+    expect(v.translations.makarem).toBeUndefined();
+    expect(v.translation).toBe(base.translation_fa);
+  });
+
+  it("prefers the explicit payload source key", () => {
+    const v = toVerifiedVerse({ ...base, doc_id: "nahj:hk:1:1", source: "nahj" });
+    expect(v.source).toBe("nahj");
+    expect(v.kind).toBe("hk");
+    expect(v.number).toBe(1);
+  });
+
+  it("defaults legacy payloads without source to quran", () => {
+    const v = toVerifiedVerse(base);
+    expect(v.source).toBe("quran");
+    expect(v.kind).toBeUndefined();
   });
 });

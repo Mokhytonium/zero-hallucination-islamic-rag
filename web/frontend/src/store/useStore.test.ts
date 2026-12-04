@@ -67,6 +67,7 @@ function reset() {
     loadingSession: false,
     error: null,
     plainArabic: false,
+    deepResearch: false,
     drawer: null,
     byok: { provider: "openrouter", model: "", key: "sk-test-key" },
     models: [],
@@ -96,17 +97,30 @@ beforeEach(() => {
 });
 
 describe("send contract", () => {
-  it("omits deep_research and forwards provider + model", async () => {
+  it("defaults deep_research to false and forwards provider + model", async () => {
     useStore.setState({ byok: { provider: "google", model: "gemini-2.5-flash", key: "sk-test-key" } });
     let captured: Record<string, unknown> = {};
     sse.streamChat.mockImplementation(async (payload: Record<string, unknown>) => {
       captured = payload;
     });
     await useStore.getState().send("پرسش");
-    expect(captured).not.toHaveProperty("deep_research");
+    expect(captured.deep_research).toBe(false);
     expect(captured.message).toBe("پرسش");
     expect(captured.provider).toBe("google");
     expect(captured.model).toBe("gemini-2.5-flash");
+  });
+
+  it("forwards deep_research when the user enables deep mode", async () => {
+    useStore.setState({
+      byok: { provider: "openrouter", model: "", key: "sk-test-key" },
+      deepResearch: true,
+    });
+    let captured: Record<string, unknown> = {};
+    sse.streamChat.mockImplementation(async (payload: Record<string, unknown>) => {
+      captured = payload;
+    });
+    await useStore.getState().send("پرسش");
+    expect(captured.deep_research).toBe(true);
   });
 
   it("requires a key before streaming", async () => {

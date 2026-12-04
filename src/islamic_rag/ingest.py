@@ -50,8 +50,14 @@ def build(settings: "Settings") -> dict:
 
     con = store.connect(settings.db_path)
     store.init_schema(con)
-    for t in ("records", "translations", "surahs", "sources", "vectors"):
-        con.execute(f"DELETE FROM {t}")
+    # Source-scoped wipe: rebuilding the Quran must not erase other corpora (nahj).
+    con.execute("DELETE FROM records WHERE source='quran'")
+    con.execute("DELETE FROM translations WHERE record_id LIKE 'quran:%'")
+    con.execute("DELETE FROM vectors WHERE record_id LIKE 'quran:%'")
+    con.execute("DELETE FROM surahs")
+    marks = ",".join("?" for _ in _FA_TRANSLATIONS)
+    con.execute(f"DELETE FROM sources WHERE id='quran.uthmani' OR id IN ({marks})", _FA_TRANSLATIONS)
+    con.execute("DELETE FROM cache")
 
     con.execute(
         "INSERT INTO sources(id, kind, name, url, notes) VALUES (?,?,?,?,?)",

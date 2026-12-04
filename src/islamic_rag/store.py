@@ -122,29 +122,55 @@ def get_translation(
     ).fetchone()
 
 
-def fts_search_records(con: sqlite3.Connection, query: str, limit: int) -> list[sqlite3.Row]:
+def fts_search_records(
+    con: sqlite3.Connection, query: str, limit: int, source: str | None = None
+) -> list[sqlite3.Row]:
+    if source is None:
+        return con.execute(
+            """
+            SELECT r.id, bm25(records_fts) AS score
+            FROM records_fts JOIN records r ON r.rowid = records_fts.rowid
+            WHERE records_fts MATCH ?
+            ORDER BY score LIMIT ?
+            """,
+            (query, limit),
+        ).fetchall()
     return con.execute(
         """
         SELECT r.id, bm25(records_fts) AS score
         FROM records_fts JOIN records r ON r.rowid = records_fts.rowid
-        WHERE records_fts MATCH ?
+        WHERE records_fts MATCH ? AND r.source=?
         ORDER BY score LIMIT ?
         """,
-        (query, limit),
+        (query, source, limit),
     ).fetchall()
 
 
 def fts_search_translations(
-    con: sqlite3.Connection, query: str, limit: int
+    con: sqlite3.Connection,
+    query: str,
+    limit: int,
+    translator_ids: list[str] | None = None,
 ) -> list[sqlite3.Row]:
+    if translator_ids is None:
+        return con.execute(
+            """
+            SELECT t.record_id AS id, t.translator_id, bm25(translations_fts) AS score
+            FROM translations_fts JOIN translations t ON t.rowid = translations_fts.rowid
+            WHERE translations_fts MATCH ?
+            ORDER BY score LIMIT ?
+            """,
+            (query, limit),
+        ).fetchall()
+    marks = ",".join("?" for _ in translator_ids)
     return con.execute(
-        """
+        f"""
         SELECT t.record_id AS id, t.translator_id, bm25(translations_fts) AS score
         FROM translations_fts JOIN translations t ON t.rowid = translations_fts.rowid
-        WHERE translations_fts MATCH ?
+        WHERE translations_fts MATCH ? AND t.translator_id IN ({marks})
         ORDER BY score LIMIT ?
         """,
-        (query, limit),
+        [query, *translator_ids, limit],
     ).fetchall()
 
 
@@ -159,15 +185,22 @@ def insert_vectors(
 
 
 def load_vectors(
-    con: sqlite3.Connection, model: str, kind: str
+    con: sqlite3.Connection, model: str, kind: str, source: str | None = None
 ) -> list[tuple[str, bytes]]:
-    return [
-        (r["record_id"], r["vec"])
-        for r in con.execute(
+    if source is None:
+        rows = con.execute(
             "SELECT record_id, vec FROM vectors WHERE model=? AND kind=? ORDER BY record_id",
             (model, kind),
         )
-    ]
+    else:
+        rows = con.execute(
+            """
+            SELECT v.record_id, v.vec FROM vectors v JOIN records r ON r.id = v.record_id
+            WHERE v.model=? AND v.kind=? AND r.source=? ORDER BY v.record_id
+            """,
+            (model, kind, source),
+        )
+    return [(r["record_id"], r["vec"]) for r in rows]
 
 
 def cache_get(con: sqlite3.Connection, query_hash: str, version_key: tuple) -> str | None:

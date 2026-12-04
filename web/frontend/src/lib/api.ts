@@ -34,6 +34,9 @@ export interface ModelsResponse {
   provider: string;
   default_model: string;
   models: ModelOption[];
+  cached?: boolean;
+  fallback?: boolean;
+  warning?: string;
 }
 
 export const fetchProviders = () =>
@@ -62,10 +65,14 @@ export async function fetchModels(provider: string, key: string): Promise<Models
   return r.json() as Promise<ModelsResponse>;
 }
 
+export interface TranslatorOption {
+  id: string;
+  name: string;
+  corpus: string;
+}
+
 export const fetchTranslators = () =>
-  getJSON<{ translators: { id: string; name: string }[] }>("/api/translators").then(
-    (d) => d.translators
-  );
+  getJSON<{ translators: TranslatorOption[] }>("/api/translators").then((d) => d.translators);
 
 export const fetchVerse = (ids: string[]) =>
   getJSON<VerseResponse>(`/api/verse?ids=${encodeURIComponent(ids.join(","))}`);

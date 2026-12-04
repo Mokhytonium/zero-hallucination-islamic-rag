@@ -14,10 +14,11 @@ from starlette.requests import Request
 from islamic_rag import store
 from islamic_rag.normalize import normalize
 from islamic_rag.pipeline import answer
+from islamic_rag.retrieve import format_address
 from islamic_rag.settings import ROOT
 from web.api_agent import router as agent_router
 from web.runtime import INFER_LOCK as _INFER_LOCK
-from web.runtime import settings
+from web.runtime import READY, ensure_ready, settings
 
 WEB_DIR = Path(__file__).resolve().parent
 EVAL_DIR = ROOT / "eval"
@@ -28,13 +29,7 @@ _MEMORY_HINTS = ("1455", "pagefile", "memory", "allocate", "safetensors", "cross
 
 def _warmup() -> None:
     try:
-        from islamic_rag.embeddings import get_model
-
-        get_model(settings.embed_model, settings)
-        from islamic_rag.rerank import get_reranker, reranker_available
-
-        if reranker_available(settings):
-            get_reranker(settings)
+        ensure_ready()
     except Exception:
         logging.getLogger("islamic_rag.web").warning("model warmup failed", exc_info=True)
 
@@ -94,7 +89,14 @@ def status():
     from islamic_rag.rerank import reranker_available
 
     active = settings.use_reranker and reranker_available(settings)
+    con = store.connect(settings.db_path)
+    counts = {
+        r["source"]: r["c"]
+        for r in con.execute("SELECT source, COUNT(*) c FROM records GROUP BY source")
+    }
+    con.close()
     return {
+        "ready": READY.is_set(),
         "reranker_active": active,
         "reranker_model": settings.reranker_model if active else None,
         "rerank_pool": settings.rerank_pool,
@@ -102,6 +104,10 @@ def status():
         "judge_model": settings.judge_model,
         "top_k": settings.top_k,
         "translation": settings.primary_translation,
+        "sources": [
+            {"id": sid, "label": label, "records": counts.get(sid, 0)}
+            for sid, label in (("quran", "قرآن کریم"), ("nahj", "نهج البلاغه"))
+        ],
     }
 
 
@@ -119,9 +125,21 @@ def translators():
     rows = con.execute(
         "SELECT id, name FROM sources WHERE kind='translation' ORDER BY id"
     ).fetchall()
+    corpus = {
+        r["translator_id"]: r["src"]
+        for r in con.execute(
+            "SELECT t.translator_id, MIN(r.source) AS src FROM translations t "
+            "JOIN records r ON r.id = t.record_id GROUP BY t.translator_id"
+        )
+    }
     con.close()
     ordered = sorted(rows, key=lambda r: r["id"] != settings.primary_translation)
-    return {"translators": [{"id": r["id"], "name": r["name"]} for r in ordered]}
+    return {
+        "translators": [
+            {"id": r["id"], "name": r["name"], "corpus": corpus.get(r["id"], "quran")}
+            for r in ordered
+        ]
+    }
 
 
 @app.get("/api/gold")
@@ -218,7 +236,7 @@ def _verse_block(con, rid: str | None) -> dict | None:
     meta = json.loads(r["metadata"])
     return {
         "id": rid,
-        "address": f"{meta.get('surah_name', '')} ({r['sura']}:{r['aya']})",
+        "address": format_address(r["source"], meta, r["sura"], r["aya"]),
         "text_display": r["text_display"],
         "translations": _translations_for(con, [rid]),
     }
@@ -234,9 +252,10 @@ def verse(ids: str):
     present = [rid for rid in id_list if rid in records]
     if not present:
         con.close()
-        return JSONResponse({"status": "error", "message": "آیه یافت نشد."}, status_code=404)
+        return JSONResponse({"status": "error", "message": "سند یافت نشد."}, status_code=404)
     first, last = records[present[0]], records[present[-1]]
     meta = json.loads(first["metadata"])
+    source = first["source"]
     text_display = " ".join(records[rid]["text_display"] for rid in present)
     text_index = " ".join(records[rid]["text_index"] for rid in present)
     words = [{"word": w} for w in text_index.split() if len(w) > 1]
@@ -244,9 +263,11 @@ def verse(ids: str):
     result = {
         "id": present[0],
         "ids": present,
+        "source": source,
         "sura": first["sura"],
         "aya_start": first["aya"],
         "aya_end": last["aya"],
+        "address": format_address(source, meta, first["sura"], first["aya"], last["aya"]),
         "surah_name": meta.get("surah_name", ""),
         "surah_name_en": surah["name_en"] if surah else "",
         "revelation_place": meta.get("revelation_place"),
@@ -260,6 +281,17 @@ def verse(ids: str):
         "before": _verse_block(con, first["prev_id"]),
         "after": _verse_block(con, last["next_id"]),
     }
+    if source == "nahj":
+        result["nahj"] = {
+            "kind": meta.get("kind"),
+            "kind_fa": meta.get("kind_fa"),
+            "number": meta.get("number"),
+            "title_fa": meta.get("title_fa"),
+            "heading_fa": meta.get("heading_fa"),
+            "para_idx": meta.get("para_idx"),
+            "para_count": meta.get("para_count"),
+            "attribution": meta.get("attribution"),
+        }
     con.close()
     return result
 
@@ -276,7 +308,7 @@ def concordance(word: str):
     ).fetchone()["c"]
     rows = con.execute(
         """
-        SELECT r.id, r.sura, r.aya, r.metadata
+        SELECT r.id, r.source, r.sura, r.aya, r.metadata
         FROM records_fts JOIN records r ON r.rowid = records_fts.rowid
         WHERE records_fts MATCH ? LIMIT 6
         """,
@@ -289,7 +321,7 @@ def concordance(word: str):
         samples.append(
             {
                 "id": r["id"],
-                "address": f"{meta.get('surah_name', '')} ({r['sura']}:{r['aya']})",
+                "address": format_address(r["source"], meta, r["sura"], r["aya"]),
             }
         )
     return {"word": token, "count": count, "samples": samples}

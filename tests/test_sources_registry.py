@@ -3,7 +3,7 @@ import json
 from islamic_rag import store
 from islamic_rag.retrieve import Candidate
 from islamic_rag.settings import Settings
-from islamic_rag.sources import QuranSource, SourceRegistry, default_registry
+from islamic_rag.sources import NahjSource, QuranSource, SourceRegistry, default_registry
 
 
 def _setup(tmp_path, monkeypatch):
@@ -44,9 +44,11 @@ def _cand(rid="quran:2:256", ids=None):
 
 def test_default_registry_has_quran_tier1():
     reg = default_registry()
-    assert reg.ids() == ["quran"]
+    assert reg.ids() == ["nahj", "quran"]
     assert reg.get("quran").tier == 1
+    assert reg.get("nahj").tier == 1  # equal standing, no source priority
     assert isinstance(reg.get("quran"), QuranSource)
+    assert isinstance(reg.get("nahj"), NahjSource)
 
 
 def test_hydrate_augments_payload(tmp_path, monkeypatch):
@@ -56,6 +58,7 @@ def test_hydrate_augments_payload(tmp_path, monkeypatch):
     payload = reg.hydrate(con, _cand(), "Direct_Match", s, "دلیل")
     con.close()
     assert payload["doc_id"] == "quran:2:256"
+    assert payload["source"] == "quran"
     assert payload["tier"] == 1
     assert payload["external_url"] == "https://quran.com/2/256"
     assert payload["tafsir_snippet"] is None

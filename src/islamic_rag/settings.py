@@ -26,14 +26,19 @@ class Settings(BaseSettings):
     reranker_max_length: int = 512
 
     primary_translation: str = "fa.makarem"
+    nahj_translation: str = "fa.jaafari"
     top_k: int = 15
     retrieval_pool: int = 150
     max_candidates_per_source: int = 12
 
     agent_max_hops: int = 3
-    hop_retrieval_pool: int = 40
-    hop_top_k: int = 8
-    agent_prompt_version: str = "3"
+    hop_retrieval_pool: int = 80
+    hop_top_k: int = 15
+    agent_candidates_per_source: int = 8
+    agent_rerank_pool: int = 32
+    agent_cache_enabled: bool = True
+    judge_include_context: bool = True
+    agent_prompt_version: str = "5"
 
     data_dir: Path = ROOT / "data"
 

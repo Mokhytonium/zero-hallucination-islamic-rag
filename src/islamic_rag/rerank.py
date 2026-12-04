@@ -1,7 +1,10 @@
+import threading
+
 from .retrieve import Candidate
 from .settings import Settings
 
 _RERANKER_CACHE: dict = {}
+_LOAD_LOCK = threading.Lock()
 _EXPECTED_BYTES = 2271071852
 
 
@@ -16,11 +19,14 @@ def get_reranker(settings: Settings):
     from sentence_transformers import CrossEncoder
 
     name = settings.reranker_model
-    if name not in _RERANKER_CACHE:
-        local = settings.data_dir / "models" / "bge-reranker-v2-m3"
-        source = str(local) if (local / "model.safetensors").exists() else name
-        model = CrossEncoder(source, max_length=settings.reranker_max_length, device="cpu")
-        _RERANKER_CACHE[name] = model
+    if name in _RERANKER_CACHE:
+        return _RERANKER_CACHE[name]
+    with _LOAD_LOCK:
+        if name not in _RERANKER_CACHE:
+            local = settings.data_dir / "models" / "bge-reranker-v2-m3"
+            source = str(local) if (local / "model.safetensors").exists() else name
+            model = CrossEncoder(source, max_length=settings.reranker_max_length, device="cpu")
+            _RERANKER_CACHE[name] = model
     return _RERANKER_CACHE[name]
 
 

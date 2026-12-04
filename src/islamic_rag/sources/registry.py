@@ -1,6 +1,7 @@
 from ..retrieve import Candidate
 from ..settings import Settings
 from .base import Source
+from .nahj import NahjSource
 from .quran import QuranSource
 
 
@@ -35,6 +36,7 @@ class SourceRegistry:
             raise KeyError(f"منبع ثبت‌نشده: {cand.source}")
         payload = source.hydrate(con, cand, label, settings, reason)
         payload["doc_id"] = cand.id
+        payload["source"] = cand.source
         payload["tier"] = source.tier
         payload["external_url"] = source.external_url(cand.id)
         payload["tafsir_snippet"] = None
@@ -44,4 +46,5 @@ class SourceRegistry:
 def default_registry() -> SourceRegistry:
     reg = SourceRegistry()
     reg.register(QuranSource())
+    reg.register(NahjSource())
     return reg

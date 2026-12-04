@@ -19,18 +19,25 @@ export interface ContextVerse {
 
 /** View-model rendered by InlineVerseCard / EvidenceDrawer. Adapted from the
  * byte-exact backend evidence_payload — never produced by the LLM. */
+export type SourceId = "quran" | "nahj";
+
+export type NahjKind = "kh" | "lt" | "hk" | "mq" | "eq";
+
 export interface VerifiedVerse {
   doc_id: string;
   ids: string[];
-  source: "quran";
-  surah_name: string;
+  source: SourceId;
+  kind?: NahjKind;
+  number?: number | null;
+  surah_name?: string;
   sura: number;
   aya: number;
   address: string;
-  revelation_place: string;
-  page: number | null;
-  juz: number | null;
-  label: VerdictLabel;
+  translation: string;
+  revelation_place?: string;
+  page?: number | null;
+  juz?: number | null;
+  label: Label;
   confidence: number;
   reason: string;
   text_display: string;
@@ -60,6 +67,9 @@ export interface MessageMeta {
   latency_s?: number;
   candidates_considered?: number;
   judge_model?: string;
+  mode?: "fast" | "deep";
+  cached?: boolean;
+  unverified_count?: number;
   cancelled?: boolean;
 }
 
@@ -96,8 +106,9 @@ export interface Evidence {
   doc_id: string;
   id: string;
   ids: string[];
+  source?: string;
   address: string;
-  surah_name: string;
+  surah_name?: string;
   sura: number;
   aya_start: number;
   aya_end: number;
@@ -132,9 +143,22 @@ export interface VerseBlock {
   translations: Record<string, string>;
 }
 
+export interface NahjDocInfo {
+  kind: string;
+  kind_fa: string;
+  number: number;
+  title_fa?: string;
+  heading_fa?: string;
+  para_idx?: number;
+  para_count?: number;
+  attribution?: string;
+}
+
 export interface VerseResponse {
   id: string;
   ids: string[];
+  source?: string;
+  address?: string;
   sura: number;
   aya_start: number;
   aya_end: number;
@@ -148,6 +172,7 @@ export interface VerseResponse {
   translations: Record<string, string>;
   before: VerseBlock | null;
   after: VerseBlock | null;
+  nahj?: NahjDocInfo | null;
 }
 
 export interface ConcordanceResponse {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { RefStreamParser, appendSegments, parseFull, segmentsToText } from "./refs";
+import {
+  RefStreamParser,
+  appendSegments,
+  dedupeRefSegments,
+  parseFull,
+  segmentsToText,
+} from "./refs";
 import type { Segment } from "../types";
 
 function refText(segments: Segment[]): string {
@@ -67,13 +73,106 @@ describe("RefStreamParser", () => {
   });
 
   it("round-trips prose with refs", () => {
-    const text = "صبر [[REF:quran:2:153]] فضیلت است [[REF:quran:3:200]].";
+    const text = "صبر [[REF:quran:2:153]] فضیلت است [[REF:quran:3:200]] و پایدار است.";
     expect(segmentsToText(parseFull(text))).toBe(text);
+  });
+
+  it("parses nahj doc_ids with four colon-separated parts", () => {
+    const text = "امام علی(ع) فرماید: [[REF:nahj:kh:18:3]] و [[REF:nahj:hk:1:1]]";
+    const segs = parseFull(text);
+    expect(segs.filter((s) => s.type === "ref")).toEqual([
+      { type: "ref", docId: "nahj:kh:18:3" },
+      { type: "ref", docId: "nahj:hk:1:1" },
+    ]);
+    expect(segmentsToText(segs)).toBe(text);
   });
 
   it("trims whitespace inside the tag", () => {
     expect(parseFull("[[REF: quran:2:255 ]]")).toEqual([
       { type: "ref", docId: "quran:2:255" },
+    ]);
+  });
+
+  it("drops stray punctuation left right after a tag card", () => {
+    const segs = parseFull("قرآن می‌فرماید: [[REF:quran:16:106]] . پس اضطرار حکم را برمی‌دارد.");
+    expect(segs).toEqual([
+      { type: "text", text: "قرآن می‌فرماید: " },
+      { type: "ref", docId: "quran:16:106" },
+      { type: "text", text: "پس اضطرار حکم را برمی‌دارد." },
+    ]);
+  });
+
+  it("strips lone «،»/«؛» after a tag even when streamed separately", () => {
+    const p = new RefStreamParser();
+    const a = p.push("امام می‌فرماید: [[REF:nahj:kh:18:3]]");
+    expect(a).toEqual([
+      { type: "text", text: "امام می‌فرماید: " },
+      { type: "ref", docId: "nahj:kh:18:3" },
+    ]);
+    expect(p.push(" ، ")).toEqual([]);
+    expect(p.push("پس عدالت شرط است.")).toEqual([
+      { type: "text", text: "پس عدالت شرط است." },
+    ]);
+  });
+
+  it("keeps blank packets in the stream so round-trips hold", () => {
+    const p = new RefStreamParser();
+    expect(p.push("[[REF:quran:1:1]]\n\n")).toEqual([
+      { type: "ref", docId: "quran:1:1" },
+      { type: "text", text: "\n\n" },
+    ]);
+    expect(p.push("سپس ادامه می‌دهیم.")).toEqual([
+      { type: "text", text: "سپس ادامه می‌دهیم." },
+    ]);
+  });
+
+  it("drops blank-only segments when deduping for render", () => {
+    const segs: Segment[] = [
+      { type: "text", text: "مقدمه:" },
+      { type: "ref", docId: "quran:1:1" },
+      { type: "text", text: "\n\n" },
+    ];
+    expect(dedupeRefSegments(segs)).toEqual([
+      { type: "text", text: "مقدمه:" },
+      { type: "ref", docId: "quran:1:1" },
+    ]);
+  });
+
+  it("keeps prose punctuation that is not adjacent to a tag", () => {
+    expect(parseFull("جمله‌ی اول. جمله‌ی دوم [[REF:quran:1:1]]")).toEqual([
+      { type: "text", text: "جمله‌ی اول. جمله‌ی دوم " },
+      { type: "ref", docId: "quran:1:1" },
+    ]);
+  });
+});
+
+describe("dedupeRefSegments", () => {
+  it("keeps only the first card per doc_id and splices the prose", () => {
+    const segs: Segment[] = [
+      { type: "text", text: "مقدمه:" },
+      { type: "ref", docId: "quran:2:255" },
+      { type: "text", text: "ادامه" },
+      { type: "ref", docId: "quran:2:255" },
+      { type: "text", text: "و جمع‌بندی." },
+    ];
+    expect(dedupeRefSegments(segs)).toEqual([
+      { type: "text", text: "مقدمه:" },
+      { type: "ref", docId: "quran:2:255" },
+      { type: "text", text: "ادامه و جمع‌بندی." },
+    ]);
+  });
+
+  it("dedupes nahj doc_ids across different paragraphs", () => {
+    const segs: Segment[] = [
+      { type: "ref", docId: "nahj:lt:53:89" },
+      { type: "text", text: " الشرط." },
+      { type: "ref", docId: "nahj:lt:53:89" },
+      { type: "ref", docId: "nahj:hk:439:1" },
+    ];
+    expect(dedupeRefSegments(segs)).toEqual([
+      { type: "ref", docId: "nahj:lt:53:89" },
+      { type: "text", text: " الشرط." },
+      { type: "ref", docId: "nahj:hk:439:1" },
     ]);
   });
 });

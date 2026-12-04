@@ -30,7 +30,9 @@ function ayaFromId(id: string): number {
 }
 
 export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props) {
-  const [translators, setTranslators] = useState<{ id: string; name: string }[]>([]);
+  const [translators, setTranslators] = useState<{ id: string; name: string; corpus: string }[]>(
+    []
+  );
   const [translator, setTranslator] = useState("");
   const [full, setFull] = useState<VerseResponse | null>(null);
   const [activeWord, setActiveWord] = useState<string | null>(null);
@@ -48,18 +50,33 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
 
   const verse = verseProp ?? snapshot;
   const docId = verse?.doc_id;
+  const isNahj = verse?.source === "nahj";
+  const unit = isNahj ? "قطعه" : "آیه";
+  const host = (() => {
+    try {
+      return verse ? new URL(verse.external_url).hostname.replace(/^www\./, "") : "";
+    } catch {
+      return "";
+    }
+  })();
 
   useEffect(() => {
     setFull(null);
     setActiveWord(null);
     setConcordance(null);
     if (!verse) return;
+    const corpus = verse.source ?? "quran";
     let alive = true;
     fetchTranslators()
       .then((t) => {
         if (!alive) return;
-        setTranslators(t);
-        setTranslator((cur) => cur || t[0]?.id || "fa.makarem");
+        const list = t.filter((x) => (x.corpus ?? "quran") === corpus);
+        setTranslators(list);
+        setTranslator((cur) =>
+          cur && (list.some((x) => x.id === cur) || !list.length)
+            ? cur
+            : list[0]?.id || "fa.makarem"
+        );
       })
       .catch(() => {});
     fetchVerse(verse.ids)
@@ -93,6 +110,7 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
     (translator && full?.translations[translator]) ||
     verse.translations[translator] ||
     verse.translations.makarem ||
+    verse.translation ||
     "";
 
   const before: ContextView | null = full?.before
@@ -116,7 +134,7 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
     c ? (
       <div className="p-3.5 rounded-xl bg-paper border border-hairline/70 opacity-75">
         <div className="text-[11px] text-muted mb-1">
-          {label} · آیه {toPersianDigits(c.aya)}
+          {label} · {unit} {toPersianDigits(c.aya)}
         </div>
         <p className="font-quran text-lg leading-loose text-ink mb-1">{arabic(c.arabic)}</p>
         {c.translation && <p className="text-xs text-muted leading-6">{c.translation}</p>}
@@ -134,7 +152,7 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="بافت و ترجمه آیه"
+        aria-label={`بافت و ترجمه ${unit}`}
         className={`w-full max-w-lg bg-surface h-full shadow-2xl border-r border-hairline flex flex-col ${
           closing ? "animate-drawer-out" : "animate-drawer-in"
         }`}
@@ -177,22 +195,34 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
           </div>
 
           <div className="space-y-3">
-            <div className="text-xs font-medium text-muted">آیات مجاور (سیاق)</div>
+            <div className="text-xs font-medium text-muted">
+              {isNahj ? "قطعات مجاور (سیاق)" : "آیات مجاور (سیاق)"}
+            </div>
             {contextCard(before, "پیشین")}
             <div className="p-4 rounded-xl bg-parchment border border-hairlineStrong">
               <div className="text-[11px] font-semibold text-pine mb-1.5">
-                آیه {toPersianDigits(verse.aya)}
+                {isNahj && full?.nahj
+                  ? `${full.nahj.kind_fa} ${toPersianDigits(full.nahj.number)} · ${unit} ${toPersianDigits(verse.aya)}`
+                  : `${unit} ${toPersianDigits(verse.aya)}`}
               </div>
+              {isNahj && full?.nahj?.heading_fa && (
+                <p className="text-xs text-inkSoft mb-1.5">{full.nahj.heading_fa}</p>
+              )}
               <p className="font-quran text-2xl leading-[2.25] text-ink mb-2">
                 {arabic(verse.text_display)}
               </p>
               <p key={translator} className="text-[13.5px] text-inkSoft leading-7 animate-fade">
                 {translation || "—"}
               </p>
+              {isNahj && full?.nahj?.attribution && (
+                <p className="text-[11px] text-muted mt-1.5">— {full.nahj.attribution}</p>
+              )}
             </div>
             {contextCard(after, "پسین")}
             {!before && !after && (
-              <p className="text-xs text-muted">آیه‌ی همسایه‌ای ثبت نشده است.</p>
+              <p className="text-xs text-muted">
+                {isNahj ? "متن همسایه‌ای ثبت نشده است." : "آیه‌ی همسایه‌ای ثبت نشده است."}
+              </p>
             )}
           </div>
 
@@ -219,7 +249,7 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
               {concordance && (
                 <div className="rounded-lg bg-pineSoft p-3 text-sm text-pine animate-rise">
                   <p className="mb-1 font-medium">
-                    «{concordance.word}» — {toPersianDigits(concordance.count)} بار در قرآن
+                    «{concordance.word}» — {toPersianDigits(concordance.count)} بار در پایگاه
                   </p>
                   <ul className="space-y-0.5 text-xs">
                     {concordance.samples.map((s) => (
@@ -244,7 +274,7 @@ export function EvidenceDrawer({ verse: verseProp, plainArabic, onClose }: Props
             rel="noopener noreferrer"
             className="w-full flex items-center justify-center gap-1.5 bg-ink hover:opacity-90 text-white text-xs font-medium py-2.5 rounded-xl transition"
           >
-            <span>مشاهده در quran.com</span>
+            <span>مشاهده در {host || "quran.com"}</span>
             <ArrowUpLeft className="w-3.5 h-3.5" />
           </a>
         </div>

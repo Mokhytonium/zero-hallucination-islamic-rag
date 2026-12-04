@@ -33,7 +33,7 @@ export const ThinkingAccordion: React.FC<Props> = ({ steps, meta }) => {
           {meta
             ? `مسیر استدلال (${toPersianDigits(meta.hops)} مرحله، ${toPersianDigits(
                 meta.verifiedCount
-              )} آیه، ${meta.latency})`
+              )} شاهد، ${meta.latency})`
             : 'مسیر استدلال'}
         </span>
       </button>

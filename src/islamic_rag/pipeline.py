@@ -7,7 +7,7 @@ from . import PIPELINE_VERSION, store
 from .judge import APPROVED, SYSTEM_PROMPT, call_judge
 from .normalize import normalize
 from .rerank import reranker_available
-from .retrieve import Candidate, hybrid_candidates
+from .retrieve import Candidate, format_address, hybrid_candidates, translator_for
 from .settings import Settings
 
 _SECTION_OF = {
@@ -24,11 +24,12 @@ def _verse_view(con, rid: str, settings: Settings) -> dict | None:
     r = store.get_records(con, [rid]).get(rid)
     if r is None:
         return None
-    tr = store.get_translation(con, rid, settings.primary_translation)
+    tr = store.get_translation(con, rid, translator_for(r["source"], settings))
     meta = json.loads(r["metadata"])
     return {
         "id": rid,
-        "address": f"{meta.get('surah_name', '')} ({r['sura']}:{r['aya']})",
+        "source": r["source"],
+        "address": format_address(r["source"], meta, r["sura"], r["aya"]),
         "text_display": r["text_display"],
         "translation_fa": tr["text_display"] if tr else "",
     }
@@ -41,15 +42,17 @@ def _hydrate(con, cand: Candidate, label: str, settings: Settings, reason: str =
     for rid in cand.ids:
         r = records[rid]
         display_parts.append(r["text_display"])
-        tr = store.get_translation(con, rid, settings.primary_translation)
+        tr = store.get_translation(con, rid, translator_for(r["source"], settings))
         if tr:
             tr_parts.append(tr["text_display"])
     first = records[cand.ids[0]]
     last = records[cand.ids[-1]]
     return {
         "id": cand.id,
+        "source": cand.source,
         "ids": cand.ids,
         "address": cand.address,
+        "doc_title": cand.doc_title,
         "surah_name": cand.metadata.get("surah_name", ""),
         "sura": cand.sura,
         "aya_start": cand.aya_start,

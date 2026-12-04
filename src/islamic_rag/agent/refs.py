@@ -152,13 +152,16 @@ def _strip_duplicates(text: str, translations: list[list[str]]) -> str:
     return cleaned
 
 
-def strip_duplicate_verse_text(text: str, translations: dict[str, str]) -> str:
+def strip_duplicate_verse_text(
+    text: str, translations: dict[str, str], only_cited: bool = True
+) -> str:
     """Remove verse translations the reasoner retyped before/after its [[REF]] tag.
 
     The verse card renders the byte-exact translation from the database, so the
-    same Persian text in the prose is always a duplicate. Only translations of
-    verses actually cited in the answer are targeted; framing sentences and the
-    tags themselves are preserved."""
+    same Persian text in the prose is always a duplicate. By default only
+    translations of verses actually cited in the answer are targeted; streaming
+    callers pass only_cited=False because a sentence may be flushed before its
+    tag has arrived. Framing sentences and the tags themselves are preserved."""
     prepared = {
         doc_id: _match_words(value)
         for doc_id, value in (translations or {}).items()
@@ -166,8 +169,11 @@ def strip_duplicate_verse_text(text: str, translations: dict[str, str]) -> str:
     }
     if not prepared:
         return text
-    cited = {t.strip() for t in REF_RE.findall(text)}
-    targets = [prepared[d] for d in cited if d in prepared]
+    if only_cited:
+        cited = {t.strip() for t in REF_RE.findall(text)}
+        targets = [prepared[d] for d in cited if d in prepared]
+    else:
+        targets = list(prepared.values())
     if not targets:
         return text
     return _strip_duplicates(text, targets)
@@ -183,6 +189,7 @@ def clean_answer(
     sanitizer: ArabicStrippingSanitizer | None = None,
     key: str = "",
     translations: dict[str, str] | None = None,
+    only_cited: bool = True,
 ) -> tuple[str, list[str]]:
     """Strip model-produced scripture and secrets, then enforce grounding at the
     sentence level: any sentence carrying a REF whose doc_id is not in the approved
@@ -209,7 +216,7 @@ def clean_answer(
 
     result = "".join(kept)
     if translations:
-        result = strip_duplicate_verse_text(result, translations)
+        result = strip_duplicate_verse_text(result, translations, only_cited=only_cited)
     result = re.sub(r"[ \t]{2,}", " ", result)
     result = re.sub(r" +\n", "\n", result)
     return result.strip(), rejected

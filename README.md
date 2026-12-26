@@ -19,6 +19,11 @@
 
 ---
 
+> **English Summary:** **Zero-Hallucination Islamic RAG** is an evidence-grounded research workbench for retrieving and verifying primary Islamic texts (**Quran: 6,236 verses** + **Nahj al-Balagha: 2,410 segments**). The LLM **never types or paraphrases Arabic scripture**—it only plans sub-queries, judges candidate relevance (`T=0`), and writes Persian prose citing `[[REF:doc_id]]` tags hydrated byte-for-byte from SQLite (**0% structural scripture hallucination**, 180/180 checks). Features a **3-hop SSE agent**, **dual-vector BGE-M3 + FTS5 hybrid retrieval**, optional **local BGE-reranker-v2-m3**, **BYOK runtime keys**, and a **React + TypeScript RTL UI**.  
+> See [`ARCHITECTURE_EN.md`](ARCHITECTURE_EN.md) for the full English technical overview, Mermaid diagram, benchmarks, and quickstart.
+
+---
+
 ## فهرست
 
 - [معرفی پروژه](#معرفی-پروژه)
@@ -188,6 +193,7 @@ uv run islamic-rag cost
 
 | سند | موضوع |
 |-----|-------|
+| [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md) | **English Technical Overview** — architecture diagram, benchmarks, BYOK security, quickstart |
 | [architecture.md](docs/architecture.md) | تفکیک فاز آفلاین/آنلاین، جریان داده، تصمیم‌های طراحی |
 | [agentic-rag.md](docs/agentic-rag.md) | لایه‌ی ایجنت: ارکستراتور ۳-hop، BYOK، قرارداد SSE، رجیستری منابع، رابط React |
 | [decisions.md](docs/decisions.md) | تصمیم‌های داده‌محور پیاده‌سازی قرآن (اسکیما، مدل‌ها، مهاجرت) |
@@ -214,7 +220,7 @@ uv run islamic-rag cost
 
 ## شاخص‌های کلیدی (KPIs)
 
-مقادیر زیر **اندازه‌گیری‌شده** روی ۵۰ گزاره‌ی دیتاست طلایی با پیکربندی تولیدی ۰٫۳٫۲ هستند (`eval/report.json` با بلوک `meta`؛ بازیابی: `eval/rerank_report_pool80.json`)، نه ادعا. این اعداد مربوط به **هسته‌ی بازیابی/داوری** است؛ چون لایه‌ی ایجنت همان هسته را به‌عنوان ابزار صدا می‌زند، برای مرحله‌ی بازیابی/داوری معتبر می‌مانند. **ارزیابی ایجنت در برابر تک‌مرحله‌ای روی دیتاست طلایی هنوز اجرا نشده** و هیچ عددی برای آن ادعا نمی‌شود. آزمون‌های فعلی: **۹۶ تست بک‌اند** (`pytest`) و **۲۵ تست فرانت‌اند** (`vitest`) سبز، `ruff` پاک.
+مقادیر زیر **اندازه‌گیری‌شده** روی ۵۰ گزاره‌ی دیتاست طلایی با پیکربندی تولیدی ۰٫۳٫۲ هستند (`eval/report.json` با بلوک `meta`؛ بازیابی: `eval/rerank_report_pool80.json`)، نه ادعا. این اعداد مربوط به **هسته‌ی بازیابی/داوری** است؛ چون لایه‌ی ایجنت همان هسته را به‌عنوان ابزار صدا می‌زند، برای مرحله‌ی بازیابی/داوری معتبر می‌مانند. **ارزیابی ایجنت در برابر تک‌مرحله‌ای روی دیتاست طلایی هنوز اجرا نشده** و هیچ عددی برای آن ادعا نمی‌شود. آزمون‌های فعلی: **۱۲۳ تست بک‌اند** (`pytest`) و **۵۰ تست فرانت‌اند** (`vitest`) سبز، `ruff` پاک.
 
 | شاخص | مقدار اندازه‌گیری‌شده | یادداشت |
 |------|---------------------|---------|
@@ -279,7 +285,7 @@ uv run islamic-rag cost
 - [x] لایه‌ی ایجنت: ارکستراتور ۳-hop (Proof-Tree/Gap/Counter-Evidence/Chaining)، حالت سریع/پژوهش عمیق
 - [x] کلاینت BYOK provider-agnostic + sanitizer ضد توهم/کلید + رجیستری منابع منبع-agnostic + حافظه‌ی session
 - [x] رابط React + Vite + TypeScript + Tailwind (استریم SSE، کارت استناد درون‌خطی، کشو، trace)
-- [x] چهار اصلاح هسته‌ی استدلال (گاردریل سبد خالی، قفل grounding، سرعت حالت سریع، حذف کلیشه) + ۱۱۱ تست بک‌اند / ۴۰ تست فرانت‌اند
+- [x] چهار اصلاح هسته‌ی استدلال (گاردریل سبد خالی، قفل grounding، سرعت حالت سریع، حذف کلیشه) + ۱۲۳ تست بک‌اند / ۵۰ تست فرانت‌اند
 - [ ] ارزیابی ایجنت در برابر تک‌مرحله‌ای روی دیتاست طلایی (فاز ۶ — هنوز اجرا نشده)
 - [x] نهج‌البلاغه: ۲۴۱۰ قطعه در رجیستری منابع، هم‌سطح قرآن در بازیابی و داوری، لینک به `nahj.makarem.ir`
 - [ ] الکافی (فاز بعدی؛ رجیستری آماده‌ی افزودن)

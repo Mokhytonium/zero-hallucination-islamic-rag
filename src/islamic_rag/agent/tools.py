@@ -41,7 +41,7 @@ def concordance(settings: Settings, word: str) -> dict:
         ).fetchone()["c"]
         rows = con.execute(
             """
-            SELECT r.id, r.sura, r.aya, r.metadata
+            SELECT r.id, r.source, r.sura, r.aya, r.metadata
             FROM records_fts JOIN records r ON r.rowid = records_fts.rowid
             WHERE records_fts MATCH ? LIMIT 6
             """,

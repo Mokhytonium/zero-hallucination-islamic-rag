@@ -66,6 +66,9 @@ def test_session_persisted_and_listed(client):
     roles = [m["role"] for m in detail["messages"]]
     assert roles == ["user", "assistant"]
     assert detail["messages"][1]["evidence"][0]["doc_id"] == "quran:2:255"
+    assert detail["messages"][1]["trace"] == [
+        {"hop": 1, "phase": "planning", "title": "تجزیه"}
+    ]
 
 
 def test_delete_session(client):

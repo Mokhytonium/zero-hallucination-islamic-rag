@@ -277,7 +277,14 @@ def run_agent(
     cancel_event=None,
     deep: bool = False,
 ) -> dict:
-    emit = emit or (lambda _n, _d: None)
+    emit_raw = emit or (lambda _n, _d: None)
+    trace: list[dict] = []
+
+    def emit(name: str, data: dict) -> None:
+        if name == THINKING_STEP:
+            trace.append(data)
+        emit_raw(name, data)
+
     t0 = time.perf_counter()
     llm = _CostEmittingClient(client, emit)
     key = client.key.get_secret_value()
@@ -471,6 +478,7 @@ def run_agent(
     result = {
         "answer": answer_text,
         "evidence": [*approved, *fallback],
+        "trace": trace,
         "meta": {
             "hops_used": hops_used,
             "candidates_considered": len(candidates),

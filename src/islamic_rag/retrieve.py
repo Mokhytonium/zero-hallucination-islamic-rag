@@ -104,14 +104,14 @@ def _merge_and_build(
     if sources:
         allowed = set(sources)
         ids = [rid for rid in ids if records.get(rid) and records[rid]["source"] in allowed]
-    by_sura: dict[int, list] = {}
+    by_group: dict[tuple[str, int], list] = {}
     for rid in ids:
         r = records.get(rid)
         if r is None:
             continue
-        by_sura.setdefault(r["sura"], []).append(r)
+        by_group.setdefault((r["source"], r["sura"]), []).append(r)
     groups: list[list] = []
-    for rows in by_sura.values():
+    for rows in by_group.values():
         rows.sort(key=lambda r: r["aya"])
         run = [rows[0]]
         for r in rows[1:]:

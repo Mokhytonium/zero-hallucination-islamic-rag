@@ -229,9 +229,12 @@ async def chat(body: AgentChatBody, request: Request):
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
     cancel = threading.Event()
+    collected_trace: list[dict] = []
     sentinel = object()
 
     def emit(name: str, data: dict) -> None:
+        if name == "thinking_step":
+            collected_trace.append(data)
         if loop.is_closed():
             return
         try:
@@ -259,7 +262,10 @@ async def chat(body: AgentChatBody, request: Request):
                     emit("session", {"session_id": session_id})
                 mid = ss.add_message(
                     con2, session_id, "assistant",
-                    content=result["answer"], evidence=result["evidence"], meta=result["meta"],
+                    content=result["answer"],
+                    evidence=result["evidence"],
+                    trace=result.get("trace") or collected_trace,
+                    meta=result["meta"],
                 )
             finally:
                 con2.close()

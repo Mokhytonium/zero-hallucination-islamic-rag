@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new corpus, retrieval improvement, evaluation metric, or UI feature
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What limitation or research need does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the approach, API/schema changes, or UX flow.
+    validations:
+      required: true
+  - type: textarea
+    id: eval
+    attributes:
+      label: Evaluation / Success Criteria
+      description: How should we measure whether this improves accuracy, grounding, latency, or usability?
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Alignment Checks
+      options:
+        - label: Preserves the structural 0% scripture hallucination invariant (byte-exact hydration from DB)
+        - label: Does not require committing API keys or large binary/raw model files

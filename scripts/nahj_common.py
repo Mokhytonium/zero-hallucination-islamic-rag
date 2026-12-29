@@ -36,7 +36,7 @@ def clean_text(s: str) -> str:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW_DIR = ROOT / "db275-nahjolbalaghe database"
+RAW_DIR = ROOT / "datasets" / "nahjolbalagha"
 DB_PATH = ROOT / "data" / "nahj.db"
 
 KIND = {

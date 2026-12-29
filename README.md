@@ -88,10 +88,20 @@
 ```text
 .
 ├── README.md                     ← همین فایل
-├── pyproject.toml                ← تعریف بسته و وابستگی‌ها (uv)
-├── code_artifact.md              ← پروپوزال فنی اصلی (سند مرجع)
+├── ARCHITECTURE_EN.md            ← خلاصه معماری و بنچمارک‌ها (انگلیسی)
+├── LICENSE                       ← مجوز MIT
+├── CODE_OF_CONDUCT.md            ← مرامنامه‌ی رفتاری کامیونیتی
+├── SECURITY.md                   ← سیاست امنیت و گزارش آسیب‌پذیری
 ├── CONTRIBUTING.md               ← راهنمای مشارکت
 ├── CHANGELOG.md                  ← تاریخچه تغییرات
+├── pyproject.toml                ← تعریف بسته و وابستگی‌ها (uv)
+├── .github/                      ← قالب‌های Issue و Pull Request
+├── datasets/                     ← خروجی‌های منبع tracked و راهنمای دیتابیس‌ها
+│   ├── README.md                 ← راهنمای محل دقیق دیتابیس قرآن، نهج‌البلاغه و سشن‌ها
+│   └── nahjolbalagha/            ← فایل‌های Excel نهج‌البلاغه
+├── demos/                        ← پیش‌نمایش‌ها و پروتوتایپ‌های ایستای HTML
+│   ├── architecture-overview/    ← نمای تعاملی معماری
+│   └── quran-research-ui/        ← دموی اولیه‌ی رابط پژوهشی
 ├── src/islamic_rag/              ← هسته‌ی اجرایی
 │   ├── settings.py               ← پیکربندی (pydantic-settings، خواندن .env)
 │   ├── normalize.py              ← نرمال‌سازی عربی/فارسی (اعراب، ZWNJ، ارقام)
@@ -194,6 +204,8 @@ uv run islamic-rag cost
 | سند | موضوع |
 |-----|-------|
 | [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md) | **English Technical Overview** — architecture diagram, benchmarks, BYOK security, quickstart |
+| [datasets/README.md](datasets/README.md) | راهنمای محل دقیق دیتابیس‌ها (`data/quran.db`، `data/nahj.db`، `data/sessions.db`) |
+| [docs/proposal.md](docs/proposal.md) | پروپوزال فنی اصلی (سند مرجع) |
 | [architecture.md](docs/architecture.md) | تفکیک فاز آفلاین/آنلاین، جریان داده، تصمیم‌های طراحی |
 | [agentic-rag.md](docs/agentic-rag.md) | لایه‌ی ایجنت: ارکستراتور ۳-hop، BYOK، قرارداد SSE، رجیستری منابع، رابط React |
 | [decisions.md](docs/decisions.md) | تصمیم‌های داده‌محور پیاده‌سازی قرآن (اسکیما، مدل‌ها، مهاجرت) |
@@ -289,6 +301,8 @@ uv run islamic-rag cost
 - [ ] ارزیابی ایجنت در برابر تک‌مرحله‌ای روی دیتاست طلایی (فاز ۶ — هنوز اجرا نشده)
 - [x] نهج‌البلاغه: ۲۴۱۰ قطعه در رجیستری منابع، هم‌سطح قرآن در بازیابی و داوری، لینک به `nahj.makarem.ir`
 - [ ] الکافی (فاز بعدی؛ رجیستری آماده‌ی افزودن)
+
+- **مستندات انگلیسی و راهنماها:** [`ARCHITECTURE_EN.md`](ARCHITECTURE_EN.md) · [`datasets/README.md`](datasets/README.md) · [`LICENSE`](LICENSE) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`SECURITY.md`](SECURITY.md)
 
 ## مشارکت
 

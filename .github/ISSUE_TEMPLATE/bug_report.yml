@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a bug in retrieval, judging, the agent orchestrator, or the web UI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please **never paste API keys or `.env` contents**.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Hybrid retrieval / RRF / reranker
+        - LLM Judge / grounding guardrails
+        - 3-hop Agent orchestrator / SSE
+        - Data ingestion / SQLite / FTS5
+        - React frontend / UI
+        - CLI / Evaluation harness
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and how it differs from expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `...`
+        2. Enter query `...`
+        3. Observe error `...`
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS:
+        - Python / uv version:
+        - Node version (if frontend):
+        - Mode: fast / deep
+        - Provider / model (if relevant):
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots (redacted)
+      render: text

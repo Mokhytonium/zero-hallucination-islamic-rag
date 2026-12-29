@@ -1,7 +1,7 @@
 # تصمیم‌های داده‌محور (فاز قرآن)
 
 > این تصمیم‌ها بر اساس **دیتابیس واقعی آپلودشده** (`data/raw/quran/`) گرفته شده‌اند، نه فرض.
-> سند مرجع معماری: [`architecture.md`](architecture.md) · پروپوزال: [`../code_artifact.md`](../code_artifact.md)
+> سند مرجع معماری: [`architecture.md`](architecture.md) · پروپوزال: [`proposal.md`](proposal.md)
 
 ## داده‌ی ورودی چه بود
 

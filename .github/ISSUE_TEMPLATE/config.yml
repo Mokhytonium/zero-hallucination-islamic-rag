@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/Mokhytonium/zero-hallucination-islamic-rag/security/advisories/new
+    about: Please report security or API key leakage issues privately.
+  - name: Technical Architecture (EN)
+    url: https://github.com/Mokhytonium/zero-hallucination-islamic-rag/blob/main/ARCHITECTURE_EN.md
+    about: Read the English architecture overview and benchmarks before opening an issue.
